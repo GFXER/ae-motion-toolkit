@@ -39,6 +39,20 @@ function _scsFirstKeyedRange(layer) { // look through Transform + effects for th
     return best;
 }
 
+/**
+ * Write a CSV cue sheet (t, frame, category, layer, db, note) from the comp's transitions, text, scale slams and markers.
+ * Only the top-level layers of comp are read (no precomps). Cues of one category closer than minGap are dropped.
+ * @param {CompItem} comp     Comp to scan.
+ * @param {string} outPath    CSV file to write (UTF-8, overwritten).
+ * @param {Object} [opts]
+ * @param {number} [opts.minGap=0.10]   Seconds; drop a cue this close to the previous cue of the same category.
+ * @param {number} [opts.slam=140]      Scale jump between keys (in %, x axis) that counts as a hit.
+ * @param {RegExp} [opts.trRegex=/^(ADJ_)?TR/i]  Layer names treated as transitions (swoosh on the key midpoint).
+ * @param {boolean} [opts.textTick=true]    Tick on each text layer's first opacity key or in-point.
+ * @param {boolean} [opts.markerHits=true]  Hit on each comp marker.
+ * @param {string} [opts.tag]   "education" lowers every level by 4 dB.
+ * @returns {number} Number of cues written (0 when comp is not a comp or the file cannot be opened).
+ */
 function sfxCueSheet(comp, outPath, opts) {
     if (!comp || !(comp instanceof CompItem)) { _scsLog("no comp"); return 0; }
     var minGap = _scsOpt(opts, "minGap", 0.10), slam = _scsOpt(opts, "slam", 140);

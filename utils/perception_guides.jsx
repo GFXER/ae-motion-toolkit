@@ -54,6 +54,20 @@ function pgRect(comp, name, x, y, w, h, color, opacity, strokeOnly) {
     return L;
 }
 
+/**
+ * Options shared by perceptionGuides and cheapAudit.
+ * @typedef {Object} PGOptions
+ * @property {string} [platform="reels"]  "reels", "tiktok" or "shorts" (PG_ZONES key; unknown names fall back to reels).
+ * @property {number} [maxFx=4]           cheapAudit only: warn when a layer has more effects than this.
+ */
+
+/**
+ * Add locked guide layers (never rendered) for the platform dead zones, the frame middle,
+ * the 44 % eye line and the 54-60 % caption band. Layers are named GUIDE_* and get the guide label.
+ * @param {CompItem} comp     Comp to draw on (any size; zones are fractions of the frame).
+ * @param {PGOptions} [opts]  Only opts.platform is used.
+ * @returns {ShapeLayer[]} The guide layers that were made (fewer than 8 if one failed; the error is logged).
+ */
 function perceptionGuides(comp, opts) {
     var Z = pgZones(opts), W = comp.width, H = comp.height, out = [];
     var lineH = Math.max(4, Math.round(H / 640));
@@ -107,6 +121,16 @@ function pgWalk(comp, visit, depth, seen) {
     }
 }
 
+/**
+ * Walk the comp and its precomps (up to 6 levels, each precomp once) and report "cheap" signals:
+ * more than 2 font families, text with a drop shadow, layers with more than maxFx effects, and
+ * main-comp text that enters a dead zone (bounds taken at the middle of the layer; parents and 3D ignored).
+ * The report also goes to the ExtendScript console.
+ * @param {CompItem} comp       Comp to audit.
+ * @param {string} [logPath]    Text file to write the report to (UTF-8, overwritten). Omit to only log.
+ * @param {PGOptions} [opts]    platform and maxFx.
+ * @returns {number} Number of warnings.
+ */
 function cheapAudit(comp, logPath, opts) {
     opts = opts || {};
     var Z = pgZones(opts), maxFx = opts.maxFx ? opts.maxFx : 4;

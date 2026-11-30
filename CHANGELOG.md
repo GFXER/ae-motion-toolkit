@@ -15,6 +15,10 @@
 
 - `glFam()` now throws on a curve that is not a family name or four numbers, and `bezierToAE()` (used by
   `glEaseInfo()`) throws when x1 or x2 is outside 0..1.
+- Every public function in `utils/` now has a JSDoc header (params, defaults, returns, throws), with shared
+  typedefs for curves (`GLCurve`), guide options (`PGOptions`) and glow settings (`SGOptions`). No code changed.
+  Two behaviours are now written down: `glHold()` sets every key on the property to HOLD, not only the new ones,
+  and `glStep()` adds a second `posterizeTime()` line if called twice.
 
 ## v1.1.0 (2026-11-25)
 

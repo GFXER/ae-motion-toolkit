@@ -17,12 +17,34 @@ function sgP(fx, re) { // find a property of an effect by name regex (first matc
     return null;
 }
 function sgSetP(fx, re, v) { var p = sgP(fx, re); if (!p) { sgLog("no prop " + re + " on " + sgKind(fx)); return; } try { p.setValue(v); } catch (e) { sgLog("set " + re + " fail: " + String(e.message) + " L" + e.line); } }
+/**
+ * Glow settings in stock Glow units; safeGlow and sgSet map them to whichever effect was added.
+ * @typedef {Object} SGOptions
+ * @property {number} [thr]    Threshold, % (0..100).
+ * @property {number} [rad]    Radius, px.
+ * @property {number} [inten]  Intensity (stock Glow scale, about 0..4).
+ * @property {number[]} [colA] Colour A, [r, g, b] in 0..1.
+ * @property {number[]} [colB] Colour B (stock Glow only; defaults to colA).
+ * @property {string} [name]   safeGlow only: name for the new effect.
+ */
+
+/**
+ * Map a stock Glow intensity to the scale of the effect that was actually added (use it for keyframe values).
+ * @param {PropertyGroup} fx  Effect returned by safeGlow.
+ * @param {number} v          Intensity in stock Glow units.
+ * @returns {number} Value for sgInten(fx): v itself for stock Glow, clamped and scaled for S_Glow / PC_CratesGlow.
+ */
 function sgMapI(fx, v) {
     var k = sgKind(fx);
     if (k == "S_Glow") return sgClamp(v * 0.6, 0.05, 1.2);
     if (k == "PC_CratesGlow") return sgClamp(v * 60, 10, 150);
     return v;
 }
+/**
+ * The intensity property of the glow effect, whatever kind it is (to key it).
+ * @param {PropertyGroup} fx  Effect returned by safeGlow.
+ * @returns {?Property} Glow Intensity / Brightness / Intensity, or null for an unknown effect.
+ */
 function sgInten(fx) {
     var k = sgKind(fx);
     if (k == "ADBE Glo2") return fx.property("Glow Intensity");
@@ -30,6 +52,13 @@ function sgInten(fx) {
     if (k == "PC_CratesGlow") return sgP(fx, /^Intensity$/);
     return null;
 }
+/**
+ * Set glow values in stock Glow units on any supported glow effect. Missing keys are left alone.
+ * Setter failures are logged, not thrown.
+ * @param {?PropertyGroup} fx  Effect returned by safeGlow (null is passed through).
+ * @param {SGOptions} [o]      Values to set.
+ * @returns {?PropertyGroup} fx.
+ */
 function sgSet(fx, o) {
     if (!fx) return fx; o = o || {}; var k = sgKind(fx);
     if (k == "ADBE Glo2") {
@@ -49,6 +78,13 @@ function sgSet(fx, o) {
     }
     return fx;
 }
+/**
+ * Add the first glow effect that loads (stock Glow, then Sapphire S_Glow, then Crate's Glow) and set it.
+ * Third-party glows start from a restrained base (thr 60, rad 50, inten 1) before o is applied.
+ * @param {AVLayer} L        Layer to add the glow to.
+ * @param {SGOptions} [o]    Glow settings in stock Glow units.
+ * @returns {?PropertyGroup} The new effect, or null when no glow effect is installed (logged).
+ */
 function safeGlow(L, o) {
     o = o || {}; var P = L.property("ADBE Effect Parade"), order = ["ADBE Glo2", "S_Glow", "PC_CratesGlow"], fx = null;
     for (var q = 0; q < order.length && !fx; q++) {
