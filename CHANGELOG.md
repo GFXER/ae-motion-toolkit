@@ -1,9 +1,16 @@
 # Changelog
 
-## Unreleased
+## v1.2.0 (2026-12-01)
+
+Three new transitions, a cubic-bezier helper with a doc page, and JSDoc for `utils/`. The transitions are stock After
+Effects, scale with the comp size and frame rate, and are syntax-checked but have not been run in AE yet.
 
 ### Added
 
+- `transitions/grid_reveal.jsx`: 3x3 grid transition. The next shot flips or slides in as nine tiles and lands as one
+  frame, or the outgoing shot breaks into nine tiles that swing away in 3D. The tiles and their camera live in their own
+  precomp, so the main comp never gets a camera. Checked with a Node stand-in for the AE calls at 25, 30 and 60 fps
+  (timing in whole frames, tiles rest on their cells, layer order and trims).
 - `transitions/slat_wipe.jsx`: dark slats close over a cut and open onto the next shot.
 - `transitions/stretch_cut.jsx`: pixel-stretch (CC Scale Wipe) through a cut, with an optional flip for the incoming side.
 - `utils/graph_lib.jsx`: `bezierEase()`, `bezierToAE()`, `aeToBezier()` and `aeKeysToBezier()` convert between
