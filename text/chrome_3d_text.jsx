@@ -42,6 +42,31 @@ function _c3renderer(comp) {
     return comp.renderer;
 }
 
+/**
+ * @typedef {Object} C3TOptions
+ * @property {number} [t0=0.3]            Animation start, s.
+ * @property {string} [font="Poppins-ExtraBold"] PostScript font name. Use a bold face so the extrusion reads.
+ * @property {number} [size=420]          Font size, px.
+ * @property {number[]} [fill]            Text fill [r, g, b] 0..1 (default light grey [0.82, 0.83, 0.86]).
+ * @property {number} [extrude=90]        Extrusion depth, px.
+ * @property {number} [bevel=10]          Bevel depth, px (convex bevel).
+ * @property {FootageItem} [hdr]          HDRI footage for the environment light. Added as a disabled layer.
+ * @property {number} [envIntensity=110]  Environment light intensity, %.
+ * @property {number[]} [gold]            Key light colour [r, g, b] 0..1 (default warm gold [1.0, 0.72, 0.25]).
+ * @property {number} [glowOpacity=55]    Opacity of the glow duplicate, %.
+ */
+
+/**
+ * Build chrome 3D text with stock AE (Advanced 3D renderer): extruded, beveled metal text, a 28 mm one-node camera,
+ * an environment light plus a warm key light, a scale pop + X flip + per-letter spin/tracking intro, and a screen
+ * duplicate with a glow on top. Switches the comp renderer to Advanced 3D (or Cinema 4D) when available.
+ * Intro timing is 24 / 36 / 54 frames at 60 fps, scaled to the comp frame rate.
+ * @param {CompItem} comp       Target comp.
+ * @param {string} str          Text to set.
+ * @param {C3TOptions} [opts]   Look and timing.
+ * @returns {{text: TextLayer, camera: CameraLayer, envLight: LightLayer, keyLight: LightLayer, glow: TextLayer}}
+ *          The new layers. Properties AE refuses (older versions, other renderers) are logged and skipped.
+ */
 function chrome3dText(comp, str, opts) {
     var fps = 1 / comp.frameDuration, fd = comp.frameDuration;
     var t0 = _c3o(opts, "t0", 0.3);
@@ -144,8 +169,9 @@ function chrome3dText(comp, str, opts) {
     var G = T.duplicate(); G.name = "FX_GLOW_" + str; G.label = C3T_LBL.LIGHT; G.blendingMode = BlendingMode.SCREEN;
     var fx = G.property("ADBE Effect Parade"), names = ["S_Glow", "ADBE Glo2"], k, used = "";
     for (k = 0; k < names.length; k++) { try { fx.addProperty(names[k]); used = names[k]; break; } catch (e9) {} }
+    if (!used) _c3log("no glow effect installed (S_Glow / Glow): duplicate gets contrast only");
     fx.addProperty("ADBE Brightness & Contrast 2");
-    try { fx.property(2).property(2).setValue(25); } catch (e10) {}        // contrast
+    try { fx.property(fx.numProperties).property(2).setValue(25); } catch (e10) {}   // contrast (B&C is last, glow or not)
     G.property("ADBE Transform Group").property("ADBE Opacity").setValue(_c3o(opts, "glowOpacity", 55));
     _c3log("glow: " + used + " (tune radius/exposure by eye: keep it subtle)");
 

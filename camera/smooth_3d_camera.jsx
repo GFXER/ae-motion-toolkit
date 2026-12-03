@@ -81,7 +81,34 @@ function _s3cKeyMove(rig, pivot, d, r, t0, dur, opts) {
     return n;
 }
 
-// targets: 3D layers (unparented). Camera starts framing targets[0]; one move per following target.
+/**
+ * @typedef {Object} S3CRig
+ * @property {CompItem} comp
+ * @property {CameraLayer} camera  One-node camera, parented to nulls[0].
+ * @property {AVLayer[]} nulls     CTRL_CAM_0..n. nulls[0] holds the camera; each later null parents the one before.
+ * @property {number} tEnd         End of the last move, s.
+ * @property {number} lastDur      Length of the last move, s.
+ */
+
+/**
+ * Smooth 3D camera tour: frame targets[0], then one move per following target on its own 3D null, each new null
+ * parenting the previous one. From the third target on, each move starts while the previous one is still settling,
+ * so the camera never stops. Target positions/rotations are read at time 0. Turns on comp motion blur and layer
+ * motion blur on the targets.
+ * @param {CompItem} comp          Target comp.
+ * @param {Layer[]} targets        3D layers, unparented, already placed in space.
+ * @param {Object} [opts]          Rig settings.
+ * @param {number} [opts.t0=0.2]          First move start, s.
+ * @param {number} [opts.dur=0.9]         Length of each move, s.
+ * @param {number} [opts.overlapFrac=0.35] Next move starts this fraction of a move before the previous one ends.
+ * @param {number} [opts.mm=28]           Lens, mm on a 36 mm film width.
+ * @param {number} [opts.distance]        Camera distance to the target, px (default the zoom).
+ * @param {boolean} [opts.dof=false]      Depth of field on, focused at `distance`.
+ * @param {number} [opts.aperture=40]     Aperture when dof is on, px.
+ * @param {number} [opts.outInf=50]       Out influence, % (Flow 0.50, 0, 0, 1).
+ * @param {number} [opts.inInf=100]       In influence, %.
+ * @returns {S3CRig} The rig, for smooth3dMoves.
+ */
 function smooth3dCamera(comp, targets, opts) {
     var fps = 1 / comp.frameDuration;
     var t0 = _s3cOpt(opts, "t0", 0.2), dur = _s3cOpt(opts, "dur", 0.9), ov = _s3cOpt(opts, "overlapFrac", 0.35);
@@ -122,7 +149,16 @@ function smooth3dCamera(comp, targets, opts) {
     return rig;
 }
 
-// hand-made moves appended to an existing rig (the tutorial aligns each word by eye)
+/**
+ * Append hand-made moves to a rig (the tutorial aligns each word by eye). Each move gets its own null, pivoting
+ * around where the previous move ended.
+ * @param {CompItem} comp          Comp of the rig (unused; rig.comp is used).
+ * @param {S3CRig} rig             Rig from smooth3dCamera. Updated in place.
+ * @param {Object[]} moves         {t?, dur=0.9, dx=0, dy=0, dz=0, rx=0, ry=0, rz=0}: start (s, default overlaps the
+ *                                 previous move), length (s), offsets in world px and rotations in deg.
+ * @param {Object} [opts]          overlapFrac=0.35, outInf=50, inInf=100 (as in smooth3dCamera).
+ * @returns {S3CRig} rig.
+ */
 function smooth3dMoves(comp, rig, moves, opts) {
     var k, pivot = rig.nulls[rig.nulls.length - 1].property("ADBE Transform Group").property("ADBE Position").valueAtTime(rig.tEnd, false);
     var ov = _s3cOpt(opts, "overlapFrac", 0.35);

@@ -29,8 +29,13 @@ function umClampInf(v) { return Math.max(0.1, Math.min(100, v)); }
 function umIsArr(v) { return (v instanceof Array) || (typeof v === "object" && v !== null && v.length !== undefined); }
 function umToArr(v) { if (umIsArr(v)) { var a = [], q; for (q = 0; q < v.length; q++) a.push(v[q]); return a; } return [v]; }
 
-// Convert a Flow/CSS cubic-bezier (x1,y1,x2,y2) into AE ease for one segment of one dimension.
-// slope = (v1 - v0) / dur  (units per second)
+/**
+ * Convert a Flow/CSS cubic-bezier into AE ease for one segment of one dimension.
+ * x1 is clamped to >= 0.001 and x2 to <= 0.999; influences are clamped to 0.1..100.
+ * @param {number[]} curve  [x1, y1, x2, y2].
+ * @param {number} slope    Average speed of the segment, (v1 - v0) / duration, units per second.
+ * @returns {{outE: KeyframeEase, inE: KeyframeEase}} Out ease for the first key, in ease for the second.
+ */
 function umBezierEase(curve, slope) {
     var x1 = Math.max(curve[0], 0.001), y1 = curve[1], x2 = Math.min(curve[2], 0.999), y2 = curve[3];
     var outInf = umClampInf(x1 * 100), inInf = umClampInf((1 - x2) * 100);
@@ -38,7 +43,16 @@ function umBezierEase(curve, slope) {
     return {outE: new KeyframeEase(outSpd, outInf), inE: new KeyframeEase(inSpd, inInf)};
 }
 
-// Key prop from its current value at t0 to v1 at t0+frames with a bezier curve. Handles 1D, multi-D, spatial, colour.
+/**
+ * Key prop from its current value at t0 to v1 at t0 + frames with a cubic-bezier curve. Handles 1D, multi-D,
+ * spatial (straight path, one speed) and colour (falls back to speed-0 eases if per-dimension ease is refused).
+ * @param {Property} prop          Property to key.
+ * @param {number} t0              Start, s. The value there is kept as the first key.
+ * @param {number} frames          Length in comp frames (60 fps assumed if the comp can't be found).
+ * @param {number|number[]} v1     End value.
+ * @param {number[]} [curve=UM_CURVE] [x1, y1, x2, y2], default the steep S 0.90, 0.01, 0.06, 1.00.
+ * @returns {number[]} [first key index, second key index].
+ */
 function umKeyCurve(prop, t0, frames, v1, curve) {
     var comp = null;
     try { comp = prop.propertyGroup(prop.propertyDepth).containingComp; } catch (e0) {}
@@ -80,7 +94,16 @@ function umKeyCurve(prop, t0, frames, v1, curve) {
     }
     return [k0, k1];
 }
-// simple 2-key helper with explicit values (e.g. stencil roundness)
+/**
+ * Two keys with explicit values (e.g. stencil roundness), eased like umKeyCurve. tB - tA is rounded to whole frames.
+ * @param {Property} prop          Property to key.
+ * @param {number} tA              First key time, s.
+ * @param {number|number[]} vA     First key value.
+ * @param {number} tB              Second key time, s.
+ * @param {number|number[]} vB     Second key value.
+ * @param {number[]} [curve=UM_CURVE] [x1, y1, x2, y2].
+ * @returns {number[]} [first key index, second key index].
+ */
 function uiKey1(prop, tA, vA, tB, vB, curve) {
     var k = prop.addKey(tA); prop.setValueAtKey(k, vA);
     var comp = null;
@@ -106,7 +129,19 @@ function umRectProps(card) {
     };
 }
 
-// uiCard(comp, opts) -> SHP_UI_<name> shape layer: one group, Rect path + Fill, anchor = centre
+/**
+ * Rounded-rectangle UI card: a shape layer with one group (Rect path + Fill), anchor at its centre, motion blur on
+ * (layer and comp).
+ * @param {CompItem} comp          Target comp.
+ * @param {Object} [opts]          Card settings.
+ * @param {number} [opts.w=360]    Width, px.
+ * @param {number} [opts.h=360]    Height, px.
+ * @param {number} [opts.round=90] Corner roundness, px. >= min(w, h) / 2 gives a circle/pill (AE clamps).
+ * @param {number[]} [opts.color]  Fill [r, g, b] 0..1 (default white).
+ * @param {number[]} [opts.pos]    Position [x, y] (default comp centre).
+ * @param {string} [opts.name="CARD"] Layer is named SHP_UI_<name>.
+ * @returns {ShapeLayer} The card.
+ */
 function uiCard(comp, opts) {
     opts = opts || {};
     var L = comp.layers.addShape();
@@ -129,7 +164,21 @@ function uiCard(comp, opts) {
     return L;
 }
 
-// uiMorph(card, t0, frames, state, curve): state {w,h,round,color,pos}; missing fields stay as they are
+/**
+ * Morph a uiCard to a new state by keying the Rect path (never layer scale, so corners keep their shape).
+ * Fields left out of state are not keyed. Errors are logged, not thrown.
+ * @param {ShapeLayer} card        Layer made by uiCard (first group must hold the Rect and Fill).
+ * @param {number} t0              Start, s.
+ * @param {number} frames          Length in comp frames.
+ * @param {Object} state           Target state.
+ * @param {number} [state.w]       Width, px.
+ * @param {number} [state.h]       Height, px.
+ * @param {number} [state.round]   Roundness, px.
+ * @param {number[]} [state.color] Fill [r, g, b] 0..1.
+ * @param {number[]} [state.pos]   Layer position [x, y].
+ * @param {number[]} [curve=UM_CURVE] [x1, y1, x2, y2].
+ * @returns {ShapeLayer} card.
+ */
 function uiMorph(card, t0, frames, state, curve) {
     try {
         var P = umRectProps(card);
@@ -145,7 +194,15 @@ function uiMorph(card, t0, frames, state, curve) {
     return card;
 }
 
-// uiGroup(comp, layers, name, parentNull) -> CTRL_UI_<name> null at the layers' centre; parent BEFORE keys
+/**
+ * Group layers under a control null placed at the average of their positions. Call before keying the layers:
+ * parenting keeps their look but changes their local values.
+ * @param {CompItem} comp          Target comp.
+ * @param {Layer[]} layers         Layers to parent to the null.
+ * @param {string} [name="GROUP"]  Null is named CTRL_UI_<name>.
+ * @param {Layer} [parentNull]     Optional parent for the new null (nested groups).
+ * @returns {AVLayer} The null.
+ */
 function uiGroup(comp, layers, name, parentNull) {
     var N = comp.layers.addNull();
     N.name = "CTRL_UI_" + (name || "GROUP");
@@ -162,12 +219,32 @@ function uiGroup(comp, layers, name, parentNull) {
     for (q = 0; q < layers.length; q++) { try { layers[q].parent = N; } catch (e2) { umLog("parent: " + String(e2.message)); } }
     return N;
 }
+/**
+ * Scale and/or move a uiGroup null on the same frames and curve as a morph.
+ * @param {AVLayer} N              Null from uiGroup.
+ * @param {number} t0              Start, s.
+ * @param {number} frames          Length in comp frames.
+ * @param {?number} [scalePct]     Uniform scale target, %. null/undefined = not keyed.
+ * @param {number[]} [pos]         Position target [x, y]. Omit to leave position unkeyed.
+ * @param {number[]} [curve=UM_CURVE] [x1, y1, x2, y2].
+ * @returns {AVLayer} N.
+ */
 function uiMoveGroup(N, t0, frames, scalePct, pos, curve) {
     var tr = N.property("ADBE Transform Group");
     if (scalePct !== undefined && scalePct !== null) umKeyCurve(tr.property("ADBE Scale"), t0, frames, [scalePct, scalePct], curve);
     if (pos) umKeyCurve(tr.property("ADBE Position"), t0, frames, pos, curve);
     return N;
 }
+/**
+ * Fade layers' opacity from one value to another on the same frames and curve as a morph.
+ * @param {Layer[]} layers         Layers to fade.
+ * @param {number} t0              Start, s.
+ * @param {number} frames          Length in comp frames.
+ * @param {number} from            Opacity at t0, %.
+ * @param {number} to              Opacity at t0 + frames, %.
+ * @param {number[]} [curve=UM_CURVE] [x1, y1, x2, y2].
+ * @returns {void}
+ */
 function uiFade(layers, t0, frames, from, to, curve) {
     var q;
     for (q = 0; q < layers.length; q++) {
@@ -176,8 +253,13 @@ function uiFade(layers, t0, frames, from, to, curve) {
     }
 }
 
-// Rounded corners on an image precomp (album cover): shape layer on top in Stencil Alpha.
-// Returns {layer, size, round} so the caller can key roundness on the same frames as the morph.
+/**
+ * Rounded corners on an image precomp (album cover): a full-size card on top in Stencil Alpha.
+ * Key the returned roundness on the same frames as the morph (e.g. with uiKey1).
+ * @param {CompItem} precomp       Precomp to round.
+ * @param {number} [round=60]      Corner roundness, px (0 also falls back to 60).
+ * @returns {{layer: ShapeLayer, size: Property, round: Property}} The stencil layer and its Rect Size / Roundness.
+ */
 function uiStencilRound(precomp, round) {
     var L = uiCard(precomp, {w: precomp.width, h: precomp.height, round: round || 60, color: [1, 1, 1], name: "STENCIL"});
     L.name = "MATTE_UI_STENCIL"; L.label = UM_LBL_MATTE;

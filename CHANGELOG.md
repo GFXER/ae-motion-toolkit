@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- Every public function in `text/` and `camera/` now has a JSDoc header (params, defaults, returns), with typedefs
+  for the option and rig objects (`C3TOptions`, `MLOptions`, `NSCMove`, `PDDepthItem`, `PDRig`, `S3CRig`).
+
+### Fixed
+
+- `pixelMorphText()`: with `nests` left out, the loop never reached its last-pass check and made one extra empty
+  precomp after the fourth Pixel Motion Blur. It also no longer picks up whatever layer happened to be selected after
+  the first precompose; it finds the new layer by its source.
+- `chrome3dText()`: the contrast value went to the wrong effect when neither S_Glow nor Glow was installed. It now
+  targets the Brightness & Contrast effect directly and logs that no glow was added.
+
 ## v1.2.0 (2026-12-01)
 
 Three new transitions, a cubic-bezier helper with a doc page, and JSDoc for `utils/`. The transitions are stock After

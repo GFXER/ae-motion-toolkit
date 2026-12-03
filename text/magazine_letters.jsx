@@ -77,6 +77,37 @@ function _mlShadow(L, opts) {
     ds.property(5).setValue(_mlo(opts, "shadowSoft", 20));
 }
 
+/**
+ * @typedef {Object} MLOptions
+ * @property {?string} [letterDir=null]  Folder of PNG letters: <dir>/A/*.png (variations) or <dir>/A*.png. Missing
+ *                                       letters fall back to a text letter on a coloured paper scrap.
+ * @property {number} [height=300]       Letter height, px (each letter is scaled 85..115 % of it at random).
+ * @property {number[]} [center]         Word centre [x, y] (default comp centre).
+ * @property {number} [seed=7]           Random seed for picks, offsets and rotations (same seed, same word).
+ * @property {number} [overlap=0.86]     Letter advance as a fraction of its width (< 1 overlaps the scraps).
+ * @property {number} [maxRot=9]         Max rotation per letter, deg (+/-).
+ * @property {number} [amp=0.09]         S_Shake Amplitude.
+ * @property {number} [freq=17]          S_Shake Frequency, or wiggle frequency in the fallback.
+ * @property {number} [tilt=17]          S_Shake Tilt Rand Amp.
+ * @property {number} [wigglePx=4]       Fallback position wiggle, px (when Sapphire is missing).
+ * @property {number} [wiggleDeg=3]      Fallback rotation wiggle, deg.
+ * @property {number} [shadowOpacity=45] Drop Shadow opacity, %.
+ * @property {number} [shadowDir=135]    Drop Shadow direction, deg.
+ * @property {number} [shadowDist=12]    Drop Shadow distance, px.
+ * @property {number} [shadowSoft=20]    Drop Shadow softness, px.
+ * @property {number} [fps=12]           Posterize Time frame rate on the word precomp.
+ * @property {number} [t0]               If set, trim the word layer to [t0, t0 + dur).
+ * @property {number} [dur=3]            Duration used with t0, s.
+ */
+
+/**
+ * Build a ransom-note word: one cut-out letter per character, each with its own jitter (S_Shake or a seeded wiggle)
+ * and a soft drop shadow, precomposed together with Posterize Time on top. Spaces advance by 0.45 x height.
+ * @param {CompItem} comp       Target comp.
+ * @param {string} word         Word to spell. Characters are used as-is (no case change).
+ * @param {MLOptions} [opts]    Letters, layout, jitter, shadow and timing.
+ * @returns {?AVLayer} The PC_MAG_<word> precomp layer, or null if it could not be found after precomposing.
+ */
 function magazineWord(comp, word, opts) {
     var rnd = _mlRnd(_mlo(opts, "seed", 7)), h = _mlo(opts, "height", 300);
     var c = _mlo(opts, "center", [comp.width / 2, comp.height / 2]);

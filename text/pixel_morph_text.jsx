@@ -20,6 +20,14 @@ function _pmLog(m) { try { $.writeln("[pixel_morph_text] " + m); } catch (e) {} 
 // Pixel Motion Blur matchName is not verified yet: try candidates, then the English display name.
 var PM_MATCHNAMES = ["ADBE Pixel Motion Blur", "ADBE PixelMotionBlur", "Pixel Motion Blur"];
 
+/**
+ * Add Pixel Motion Blur with a manual shutter. Tries the matchName candidates in PM_MATCHNAMES.
+ * @param {AVLayer} layer     Layer to add the effect to.
+ * @param {number} angle      Shutter Angle, deg (tutorial 250).
+ * @param {number} samples    Shutter Samples (tutorial 30).
+ * @param {number} detail     Vector Detail (tutorial 20).
+ * @returns {?PropertyGroup} The effect, or null (logged) when it is not available.
+ */
 function addPixelMotionBlur(layer, angle, samples, detail) {
     var fx = layer.property("ADBE Effect Parade"), e = null, k;
     for (k = 0; k < PM_MATCHNAMES.length && !e; k++) {
@@ -36,7 +44,19 @@ function addPixelMotionBlur(layer, angle, samples, detail) {
     return e;
 }
 
-// Build centred hard-cut word layers. frames: number or array (per word), at comp fps.
+/**
+ * Build centred hard-cut word layers, one after another with no gap.
+ * @param {CompItem} comp            Target comp.
+ * @param {string[]} words           Words in order.
+ * @param {number} t0                In point of the first word, s.
+ * @param {number|number[]} frames   Frames each word stays on (one number for all, or one per word), at comp fps.
+ * @param {Object} [opts]            Look.
+ * @param {string} [opts.font="Poppins-ExtraBold"] PostScript font name.
+ * @param {number} [opts.size=220]   Font size, px.
+ * @param {number[]} [opts.color]    Fill [r, g, b] 0..1 (default white).
+ * @param {number[]} [opts.pos]      Position [x, y] (default comp centre). Anchor is the text box centre.
+ * @returns {TextLayer[]} The word layers (TXT_W<n>_<word>), in order.
+ */
 function wordCutLayers(comp, words, t0, frames, opts) {
     var out = [], t = t0, fd = comp.frameDuration, w;
     for (w = 0; w < words.length; w++) {
@@ -61,15 +81,30 @@ function wordCutLayers(comp, words, t0, frames, opts) {
     return out;
 }
 
+/**
+ * Morph hard-cut words into each other: precompose the layers, add Pixel Motion Blur, precompose that layer again and
+ * add it again, `nests` times in total. Optical flow across each cut melts one word into the next.
+ * @param {CompItem} comp        Comp holding the layers.
+ * @param {Layer[]} layers       Layers to morph (e.g. from wordCutLayers).
+ * @param {number} [nests=4]     Number of Pixel Motion Blur passes (one precomp each).
+ * @param {Object} [opts]        Settings.
+ * @param {number} [opts.angle=250]   Shutter Angle, deg.
+ * @param {number} [opts.samples=30]  Shutter Samples.
+ * @param {number} [opts.detail=20]   Vector Detail.
+ * @param {string} [opts.name="PC_MORPH"] Base name for the precomps (<name>_0 .. <name>_<nests-1>) and the layer.
+ * @returns {?AVLayer} The outermost precomp layer in comp (named <name>_<nests>), or null if a layer was lost
+ *          after precomposing (logged).
+ */
 function pixelMorphText(comp, layers, nests, opts) {
     var angle = _pmo(opts, "angle", 250), samples = _pmo(opts, "samples", 30), detail = _pmo(opts, "detail", 20);
-    var base = _pmo(opts, "name", "PC_MORPH"), idxs = [], k;
+    var base = _pmo(opts, "name", "PC_MORPH"), idxs = [], k, L = null;
+    nests = nests || 4;
     for (k = 0; k < layers.length; k++) idxs.push(layers[k].index);
     var pc = comp.layers.precompose(idxs, base + "_0", true);
     pc.motionBlur = false;
-    var L = comp.selectedLayers.length ? comp.selectedLayers[0] : null;
-    if (!L) { for (k = 1; k <= comp.numLayers; k++) if (comp.layer(k).source === pc) { L = comp.layer(k); break; } }
-    for (var n = 1; n <= (nests || 4); n++) {
+    for (k = 1; k <= comp.numLayers; k++) if (comp.layer(k).source === pc) { L = comp.layer(k); break; }
+    if (!L) { _pmLog("lost layer after precompose 0"); return null; }
+    for (var n = 1; n <= nests; n++) {
         addPixelMotionBlur(L, angle, samples, detail);
         L.name = base + "_" + n; L.label = LBL.PRECOMP;
         if (n === nests) break;

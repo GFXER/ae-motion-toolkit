@@ -24,13 +24,36 @@ function _pdO(o, k, d) { return (o && o[k] !== undefined) ? o[k] : d; }
 function _pdLog(s) { try { $.writeln("parallax_dof: " + s); } catch (e) {} }
 function _pdTr(l) { return l.property("ADBE Transform Group"); }
 
-// approx. AE thin-lens circle of confusion in px (aperture px, blurLevel %, zoom px, focus dist F, layer dist d)
+/**
+ * Approximate AE thin-lens circle of confusion, for baking a fake DOF (Gaussian) where a real camera is not used.
+ * @param {number} aperture   Camera Aperture, px.
+ * @param {number} blurLevel  Camera Blur Level, %.
+ * @param {number} zoom       Camera Zoom, px.
+ * @param {number} F          Focus distance, px.
+ * @param {number} d          Distance from the camera to the layer, px.
+ * @returns {number} Blur diameter estimate, px (0 when F or d is <= 0).
+ */
 function dofBlurPx(aperture, blurLevel, zoom, F, d) {
     if (d <= 0 || F <= 0) return 0;
     return aperture * (blurLevel / 100) * Math.abs(d - F) / d * zoom / F;
 }
 
-// push layers to depth z keeping their designed screen size/position at camera distance D (comp-centred camera)
+/**
+ * @typedef {Object} PDDepthItem
+ * @property {Layer} layer          Layer to push in depth (made 3D).
+ * @property {number} z             Depth, px. > 0 is behind the hero plane z = 0, < 0 is in front of it.
+ * @property {boolean} [compensate=true] Scale and re-place the layer so it keeps its designed screen size and position.
+ */
+
+/**
+ * Push layers to their depth for a comp-centred camera at distance D, keeping their designed screen size and position
+ * unless compensate is false. Uses the current (unkeyed) Position and Scale. Layers that would end up at or behind the
+ * camera (D + z <= 5 % of D) are skipped and logged.
+ * @param {CompItem} comp          Comp the layers are in.
+ * @param {PDDepthItem[]} items    Layers and depths.
+ * @param {number} D               Camera distance to z = 0, px.
+ * @returns {void}
+ */
 function spreadDepth(comp, items, D) {
     var cx = comp.width / 2, cy = comp.height / 2, n, it, L, tr, p, s, k;
     for (n = 0; n < items.length; n++) {
@@ -91,6 +114,39 @@ function _pdApplyFocus(rig) {
     catch (e) { _pdLog("focus expr: " + String(e.message) + " L" + e.line); }
 }
 
+/**
+ * @typedef {Object} PDRig
+ * @property {CompItem} comp
+ * @property {CameraLayer} cam    One-node camera, parented to ctrl. Don't animate it directly.
+ * @property {AVLayer} ctrl       3D control null with "Focus Target" and "Focus Offset" sliders. Animate this.
+ * @property {number} dist        Camera distance to z = 0, px.
+ * @property {number} zoom        Camera zoom, px.
+ * @property {string[]} targets   Focus target layer names as expression string literals (index = slider value).
+ * @property {string} ctrlNameLit ctrl's name as an expression string literal.
+ */
+
+/**
+ * 2.5D parallax camera rig: a control null carrying a one-node camera, optional depth of field driven by a focus
+ * expression (distance along the camera axis to the current focus target), optional depth spread and an eased
+ * truck/push on the null. Focus targets are found by layer name, so keep their names unique.
+ * @param {CompItem} comp          Target comp.
+ * @param {Object} [opts]          Rig settings.
+ * @param {number} [opts.zoom]     Camera zoom, px (default 1.5 x comp width).
+ * @param {number} [opts.dist]     Camera distance to z = 0, px (default zoom, so z = 0 reads at 100 %).
+ * @param {string} [opts.name="CTRL_CAM_RIG"] Control null name.
+ * @param {string} [opts.camName="CTRL_CAM"]  Camera name.
+ * @param {boolean} [opts.dof=true]           Depth of field on.
+ * @param {Layer} [opts.focusTarget]          First focus target (needs dof).
+ * @param {number} [opts.focusOffset=0]       Added to the focus distance, px.
+ * @param {number} [opts.aperture=40]         Aperture, px.
+ * @param {number} [opts.blurLevel=100]       Blur Level, %.
+ * @param {Object} [opts.iris]                Optional: roundness, rotation, aspect, highlightGain,
+ *                                            highlightThreshold, shape. Best effort, refused values are logged.
+ * @param {PDDepthItem[]} [opts.layers]       Layers to spread in depth (see spreadDepth).
+ * @param {Object} [opts.move]   Null move: {t0, t1, from: [x,y,z], to: [x,y,z], easeOut=40, easeIn=40}; from/to
+ *                               are offsets from the comp centre (default [0,0,0]), eases are influence %.
+ * @returns {PDRig} The rig, for rackFocus.
+ */
 function parallaxRig(comp, opts) {
     var W = comp.width, H = comp.height;
     var zoom = _pdO(opts, "zoom", Math.round(W * 1.5));
@@ -158,7 +214,20 @@ function parallaxRig(comp, opts) {
     return rig;
 }
 
-// rack focus to `target` between t0 and t1 (fast-out / slow-settle). opts: {easeOut:20, easeIn:85, apertureBoost:0.3}
+/**
+ * Rack focus from whatever the rig focuses on at t0 to `target` at t1 (fast out, slow settle). A new target is added
+ * to the rig's list and the focus expression is rebuilt; a known one is reused.
+ * @param {PDRig} rig              Rig from parallaxRig (needs dof on to be visible).
+ * @param {Layer} target           Layer to focus on.
+ * @param {number} t0              Rack start, s.
+ * @param {number} t1              Rack end, s.
+ * @param {Object} [opts]          Rack settings.
+ * @param {number} [opts.easeOut=20]       Out influence at t0, %.
+ * @param {number} [opts.easeIn=85]        In influence at t1, %.
+ * @param {number} [opts.apertureBoost=0]  Lens "breathing": aperture swells by this fraction mid-rack and is back
+ *                                         to its t0 value half a rack length after t1. 0 = off.
+ * @returns {number} The target's index (the Focus Target slider value at t1).
+ */
 function rackFocus(rig, target, t0, t1, opts) {
     var sl = rig.ctrl.property("ADBE Effect Parade").property("Focus Target").property(1);
     var fromIdx = sl.valueAtTime(t0, false);
@@ -187,7 +256,15 @@ function rackFocus(rig, target, t0, t1, opts) {
     return toIdx;
 }
 
-// defocus transition on an ADJ layer (Camera Lens Blur): 0 -> peak in nOut frames, cut at tCut, peak -> 0 in 2*nOut (1:2 rule)
+/**
+ * Defocus transition on a new adjustment layer (Camera Lens Blur): 0 -> peak in nOut frames up to the cut, then
+ * peak -> 0 in 2 x nOut frames (1:2 rule). The layer spans the move plus one frame each side.
+ * @param {CompItem} comp       Target comp.
+ * @param {number} tCut         Cut time, s (blur peaks here).
+ * @param {number} nOut         Frames before the cut.
+ * @param {number} [peak=45]    Peak Blur Radius (0 also falls back to 45).
+ * @returns {AVLayer} The ADJ_DEFOCUS_TR layer.
+ */
 function defocusTransition(comp, tCut, nOut, peak) {
     var fd = comp.frameDuration;
     var adj = comp.layers.addSolid([1, 1, 1], "ADJ_DEFOCUS_TR", comp.width, comp.height, 1, comp.duration);

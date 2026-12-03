@@ -33,6 +33,33 @@ function _nscEase(prop, outInf, inInf) {
     prop.setTemporalEaseAtKey(n, eIn, prop.keyOutTemporalEase(n));
 }
 
+/**
+ * @typedef {Object} NSCMove
+ * @property {number} [t]          Start, s. Omitted: `overlap` s before the previous move ends (first move: 0).
+ * @property {number} [dur=1.5]    Length, s.
+ * @property {?Layer} [target]     Layer whose Position is brought to the comp centre. null/omitted = comp centre
+ *                                 (back to the full layout when zoom 1, rot 0).
+ * @property {number} [zoom=1]     Total zoom after this move (1 = 100 %), not relative to the previous move.
+ * @property {number} [rot=0]      Total rotation after this move, deg.
+ * @property {number} [dx=0]       Extra screen offset x, px.
+ * @property {number} [dy=0]       Extra screen offset y, px.
+ */
+
+/**
+ * 2D "camera" made of stacked nulls: one null per move, each new null parents the previous one, and each move can
+ * start before the previous one lands, so the motion never stops. Turns on comp motion blur (16 / 128 samples)
+ * and layer motion blur on `layers`.
+ * @param {CompItem} comp          Target comp.
+ * @param {Layer[]} layers         Layers to move. Already-parented layers are left alone (parent them to the chain
+ *                                 yourself, or unparent them first).
+ * @param {NSCMove[]} moves        Moves in order.
+ * @param {Object} [opts]          Rig settings.
+ * @param {number} [opts.overlap=0.35] Overlap between moves when a move has no t, s.
+ * @param {number} [opts.outInf=51]    Out influence, % (Flow 0.51, 0, 0, 1).
+ * @param {number} [opts.inInf=100]    In influence, %.
+ * @param {number} [opts.shutter=180]  Comp shutter angle, deg.
+ * @returns {AVLayer[]} The nulls CTRL_CAM_1..n (disabled, so they don't render), first = innermost.
+ */
 function nullStackCamera(comp, layers, moves, opts) {
     var c = [comp.width / 2, comp.height / 2];
     var overlap = _nscOpt(opts, "overlap", 0.35), outInf = _nscOpt(opts, "outInf", 51), inInf = _nscOpt(opts, "inInf", 100);

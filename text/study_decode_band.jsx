@@ -67,6 +67,31 @@ if (!STU.ok) {
 }
 // ---- end STU helpers ----
 
+/**
+ * Letter-decode title: each letter shows random pool letters, refreshed every `refreshF` frames, until it locks to the
+ * final letter, left to right over `durF` frames. Optional kicker line above slides up 18 px, fades and unblurs
+ * (expo-out, 8-10 f). Driven by expressions, so retiming means editing the expression numbers.
+ * @param {CompItem} comp       Target comp.
+ * @param {string} word         Final word, already upper-cased (pass İ etc. in from outside).
+ * @param {number} t0           Decode start, s. The layer starts one frame earlier, empty.
+ * @param {Object} [o]          Options.
+ * @param {number} [o.size]     Font size, px (default 20 % of comp width).
+ * @param {number} [o.y]        Baseline y, px (default puts the caps on the comp's vertical centre).
+ * @param {number} [o.durF=24]  Frames until the last letter locks.
+ * @param {number} [o.refreshF=2] Frames between random-letter refreshes.
+ * @param {number} [o.seed=7]   Random seed.
+ * @param {string} [o.pool="ABCDEFGHIJKLMNOPRSTUVYZ"] Letters shown while decoding.
+ * @param {number} [o.tOut]     Out point of the title and kicker, s (default comp end).
+ * @param {string} [o.font="Anton-Regular"] Title font.
+ * @param {number[]} [o.color]  Title fill [r, g, b] 0..1 (default red [0.784, 0.063, 0.18]).
+ * @param {number} [o.tracking=10] Title tracking.
+ * @param {string} [o.kicker=""] Kicker text; empty means no kicker.
+ * @param {number} [o.kickerSize] Kicker font size, px (default 4.5 % of comp width).
+ * @param {number} [o.kickerT]  Kicker start, s (default t0 - 0.4).
+ * @param {string} [o.kickerFont="Inter-SemiBold"] Kicker font.
+ * @param {number} [o.kickerTracking=60] Kicker tracking.
+ * @returns {{title: TextLayer, kicker: ?TextLayer, lockTime: number}} The layers and the time (s) the word is final.
+ */
 function studyDecodeTitle(comp, word, t0, o) {
   var fd = comp.frameDuration, W = comp.width, H = comp.height;
   var size = STU.o(o, "size", Math.round(W * 0.2)), y = STU.o(o, "y", Math.round(H * 0.5 + size * 0.36)); // baseline; caps centred on H/2 = band centre
@@ -100,6 +125,26 @@ function studyDecodeTitle(comp, word, t0, o) {
   return { title: T, kicker: K, lockTime: t0 + durF * fd };
 }
 
+/**
+ * Letterbox band window: a footage montage (hard cut every few frames) seen through a thin horizontal band that opens
+ * from 0 in `openF` frames, then grows to full frame (expo-out) on the hero clip. Clips are cover-fit and ping-pong
+ * looped so short ones never go blank.
+ * @param {CompItem} comp        Target comp.
+ * @param {FootageItem[]} items  Clips for the montage, used in order and repeated as needed.
+ * @param {number} tStart        Band appears, s.
+ * @param {number} tGrow         Hero clip starts and the band starts growing, s.
+ * @param {Object} [o]           Options.
+ * @param {number} [o.bandH=0.05] Band height as a fraction of comp height.
+ * @param {number[]} [o.cutF=[2,3,2,2,3]] Montage clip lengths in frames, cycled.
+ * @param {number} [o.growF=45]  Frames to grow to full frame.
+ * @param {number} [o.openF=6]   Frames for the band to open from 0 to its height.
+ * @param {number} [o.y]         Band centre y, px (default comp centre).
+ * @param {number} [o.tEnd]      Out point, s (default comp end).
+ * @param {number} [o.hero]      Index in items of the hero clip (default the last one).
+ * @param {string} [o.name="PC_BAND_MONTAGE"] Name of the new montage comp.
+ * @returns {{precomp: CompItem, layer: AVLayer, matte: ShapeLayer, fullAt: number}} The montage comp, its layer,
+ *          the band matte and the time (s) the band covers the frame.
+ */
 function studyBandWindow(comp, items, tStart, tGrow, o) {
   var fd = comp.frameDuration, W = comp.width, H = comp.height;
   var bandH = STU.o(o, "bandH", 0.05), cuts = STU.o(o, "cutF", [2, 3, 2, 2, 3]), growF = STU.o(o, "growF", 45);
