@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Added
+
+- `transitions/page_peel.jsx`: page-peel transition (stock CC Page Turn). Shot A curls off from a chosen corner and
+  clears the frame, showing shot B underneath, with a paper-colour or footage back, a curl shadow and a small exposure
+  lift on B. Checks that A (and B, if given) have media for the whole peel, and precomposes A when it is scaled, moved
+  or not comp-sized. Checked with a Node stand-in for the AE calls at 25, 30 and 60 fps, all four corners (172/172);
+  not run in AE.
+
 ### Changed
 
 - Every public function in `text/` and `camera/` now has a JSDoc header (params, defaults, returns), with typedefs
