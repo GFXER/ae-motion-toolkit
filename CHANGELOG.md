@@ -4,6 +4,12 @@
 
 ### Added
 
+- `transitions/glow_dissolve.jsx`: `glowDissolve()` fades the next shot in over the outgoing one (n frames before
+  the cut, 2n after) while a glow bloom and an exposure kick peak on the cut. It uses Sapphire S_UltraGlow when
+  installed, then stock Glow, then a plugin-free blur bloom. `dipToColor()` hides a hard cut under a white, black or
+  any-colour solid, with an optional hold at full cover. Both check that the shots have media for the whole
+  transition. Checked with a Node stand-in for the AE calls at 25, 30 and 60 fps, all three glow engines, B above
+  and below A (393/393); not run in AE.
 - `transitions/page_peel.jsx`: page-peel transition (stock CC Page Turn). Shot A curls off from a chosen corner and
   clears the frame, showing shot B underneath, with a paper-colour or footage back, a curl shadow and a small exposure
   lift on B. Checks that A (and B, if given) have media for the whole peel, and precomposes A when it is scaled, moved
