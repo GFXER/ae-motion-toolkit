@@ -1,4 +1,4 @@
-// liquid_wipe.jsx : liquid gradient wipe between two overlapping layers. Stock AE only
+// liquid_wipe.jsx : liquid gradient wipe (straight or blob) between two overlapping layers. Stock AE only
 //   (Gradient Wipe, Turbulent Displace, Fractal Noise, Gradient Ramp). This port is not yet run in AE.
 //
 // What it does
@@ -18,12 +18,21 @@
 //   Gradient Wipe      completion 100 -> 50 (cut) -> 0 %, softness 32 %, placement "Stretch Gradient to Fit"
 //   Turbulent Displace amount 0 -> 55 (cut) -> 0, size 220, evolution time*120
 //
+// Blob mode (dir: "blob")
+//   The same wipe with a radial map: B swells out of one point as a wobbling liquid blob (or, with closing: true,
+//   closes in from the edges onto that point). The ramp runs from the origin to the farthest frame corner, so the
+//   blob always ends up covering the whole frame. Defaults change to softness 18 %, noise 42 %, displace 70 for a
+//   firmer, livelier edge; any of them can still be set. Good for outros and section changes on clean / agency work.
+//
 // Usage
 //   #include "liquid_wipe.jsx"
 //   liquidWipe(comp, layerA, layerB, tCut);                          // B rises from the bottom, N = 15 f @60 (fps-scaled)
 //   liquidWipe(comp, layerA, layerB, tCut, {dir: "right"});          // B enters on the left and travels right
 //   liquidWipe(comp, layerA, layerB, tCut, {noise: 100, soft: 38});  // no direction: B melts through everywhere
 //   liquidWipe(comp, layerA, layerB, tCut, {n: 20, displace: 90, size: 260});
+//   liquidWipe(comp, layerA, layerB, tCut, {dir: "blob"});                                  // blob from the centre
+//   liquidWipe(comp, layerA, layerB, tCut, {dir: "blob", origin: [1620, 3300], cover: 0.35}); // from lower right
+//   liquidWipe(comp, layerA, layerB, tCut, {dir: "blob", closing: true});                   // closes onto the centre
 //
 // Needs handles: A must reach tCut + 2N frames and B must start N frames before tCut. The layers are trimmed /
 //   extended for you; if the footage is too short the function throws and leaves both layers as they were.
@@ -32,18 +41,20 @@
 //
 // Options (all optional)
 //   n          in-frames N at 60 fps (default 15; settle = 2N). Scaled to the comp rate unless scaleFps === false.
-//   dir        the way B travels: "up" (default), "down", "left", "right"
+//   dir        the way B travels: "up" (default), "down", "left", "right", or "blob" (radial, see above)
+//   origin     blob: [x, y] in comp pixels where the blob starts (default the comp centre; may lie off frame)
+//   closing    blob: true = B closes in from the edges onto the origin instead of opening out of it (default false)
 //   cover      how much of B is in at the cut, 0.1 - 0.9 (default 0.5)
-//   soft       Gradient Wipe softness in % (default 32)
-//   noise      noise opacity over the ramp in % (default 38; 0 = straight soft wipe, 100 = noise only)
+//   soft       Gradient Wipe softness in % (default 32; blob 18)
+//   noise      noise opacity over the ramp in % (default 38, blob 42; 0 = straight soft wipe, 100 = noise only)
 //   noiseScale Fractal Noise scale at 2160 wide (default 320, scaled by comp width)
 //   noiseSpeed Fractal Noise evolution in degrees per second (default 160)
 //   seed       start offset in degrees for the noise; change it so two wipes do not look alike (default 0)
-//   displace   Turbulent Displace amount peak (default 55; 0 = off)
+//   displace   Turbulent Displace amount peak (default 55, blob 70; 0 = off)
 //   size       Turbulent Displace size at 2160 wide (default 220, scaled by comp width)
 //   evoSpeed   Turbulent Displace evolution in degrees per second (default 120)
 //   outInf / settleInf   ease influence (%) on the first / last key (default 75 / 92)
-//   name       map comp name (default "LIQUID_MAP_<n>"), folder: FolderItem for the map comp (default project root)
+//   name       map comp name (default "LIQUID_MAP_<n>" / "BLOB_MAP_<n>"), folder: FolderItem for the map comp (default project root)
 // Returns {map, wipe, displace}: the map layer and the two effects (displace is null when off).
 
 if (typeof LBL === "undefined") { var LBL = {CONTROL:1,TEXT:2,ADJ:3,SHAPE:4,LIGHT:5,MATTE:7,VIDEO:8,STILL:9,PRECOMP:10,GUIDE:12,AUDIO:15}; }
@@ -52,6 +63,14 @@ var LW_COUNT = 0;
 var LW_MID_INF = 33;
 
 function _lwOpt(o, k, d) { return (o && o[k] !== undefined && o[k] !== null) ? o[k] : d; }
+
+// Copy of opts with defaults filled in for keys the caller left out (the caller's object is not changed).
+function _lwDefaults(opts, defs) {
+    var r = {}, k;
+    if (opts) for (k in opts) if (opts.hasOwnProperty(k)) r[k] = opts[k];
+    for (k in defs) if (defs.hasOwnProperty(k) && (r[k] === undefined || r[k] === null)) r[k] = defs[k];
+    return r;
+}
 
 function _lwProp(fx, name) {
     var p = fx.property(name);
@@ -105,21 +124,49 @@ function _lwHandles(A, B, tm) {
                     tm.t0.toFixed(3) + " - " + tm.t1.toFixed(3) + " s). Use a smaller n or longer clips.");
 }
 
+// Blob origin in comp pixels: opts.origin [x, y] (default the comp centre). Points outside the frame are allowed,
+// e.g. [W / 2, H + 200] for a blob that swells up from below the bottom edge.
+function _lwOrigin(comp, opts) {
+    var o = _lwOpt(opts, "origin", null);
+    if (o === null) return [comp.width / 2, comp.height / 2];
+    if (!(o instanceof Array) || o.length < 2 || isNaN(o[0]) || isNaN(o[1])) {
+        throw new Error("liquid_wipe: origin must be [x, y] in comp pixels");
+    }
+    return [Number(o[0]), Number(o[1])];
+}
+
+// Distance from the origin to the farthest frame corner (the radius the blob needs to cover everything).
+function _lwReach(W, H, o) {
+    var dx = Math.max(o[0], W - o[0]), dy = Math.max(o[1], H - o[1]);
+    return Math.max(1, Math.sqrt(dx * dx + dy * dy));
+}
+
 function _lwMap(comp, dir, opts) {
     var W = comp.width, H = comp.height, D = comp.duration;
     LW_COUNT++;
-    var C = app.project.items.addComp(_lwOpt(opts, "name", "LIQUID_MAP_" + LW_COUNT), W, H, comp.pixelAspect, D, 1 / comp.frameDuration);
+    var C = app.project.items.addComp(_lwOpt(opts, "name", (dir === "blob" ? "BLOB_MAP_" : "LIQUID_MAP_") + LW_COUNT), W, H, comp.pixelAspect, D, 1 / comp.frameDuration);
     if (opts && opts.folder) C.parentFolder = opts.folder;
 
     // B shows up where the map is white first, so white sits on the side B comes from.
-    var ends = { up: [[W / 2, 0], [W / 2, H]], down: [[W / 2, H], [W / 2, 0]], right: [[W, H / 2], [0, H / 2]], left: [[0, H / 2], [W, H / 2]] }[dir];
     var R = C.layers.addSolid([0, 0, 0], "MATTE_ramp", W, H, comp.pixelAspect, D);
     R.label = LBL.MATTE;
     var rp = R.property("ADBE Effect Parade").addProperty("ADBE Ramp");
-    _lwProp(rp, "Start of Ramp").setValue(ends[0]);
-    _lwProp(rp, "Start Color").setValue([0, 0, 0]);
-    _lwProp(rp, "End of Ramp").setValue(ends[1]);
-    _lwProp(rp, "End Color").setValue([1, 1, 1]);
+    if (dir === "blob") {
+        // Radial ramp from the origin out to the farthest corner, so completion 0 % always covers the whole frame.
+        // Growing: white in the middle, B opens out of the origin. Closing: white at the edges, B closes onto it.
+        var o = _lwOrigin(comp, opts), closing = _lwOpt(opts, "closing", false);
+        _lwProp(rp, "Ramp Shape").setValue(2);                 // 2 = Radial Ramp
+        _lwProp(rp, "Start of Ramp").setValue(o);
+        _lwProp(rp, "Start Color").setValue(closing ? [0, 0, 0] : [1, 1, 1]);
+        _lwProp(rp, "End of Ramp").setValue([o[0] + _lwReach(W, H, o), o[1]]);
+        _lwProp(rp, "End Color").setValue(closing ? [1, 1, 1] : [0, 0, 0]);
+    } else {
+        var ends = { up: [[W / 2, 0], [W / 2, H]], down: [[W / 2, H], [W / 2, 0]], right: [[W, H / 2], [0, H / 2]], left: [[0, H / 2], [W, H / 2]] }[dir];
+        _lwProp(rp, "Start of Ramp").setValue(ends[0]);
+        _lwProp(rp, "Start Color").setValue([0, 0, 0]);
+        _lwProp(rp, "End of Ramp").setValue(ends[1]);
+        _lwProp(rp, "End Color").setValue([1, 1, 1]);
+    }
 
     var noise = _lwOpt(opts, "noise", 38);
     if (noise > 0) {
@@ -143,9 +190,13 @@ function _lwMap(comp, dir, opts) {
 
 function liquidWipe(comp, layerA, layerB, tCut, opts) {
     var dir = _lwOpt(opts, "dir", "up");
-    if (dir !== "up" && dir !== "down" && dir !== "left" && dir !== "right") {
-        throw new Error("liquid_wipe: unknown dir '" + dir + "' (up, down, left, right)");
+    if (dir !== "up" && dir !== "down" && dir !== "left" && dir !== "right" && dir !== "blob") {
+        throw new Error("liquid_wipe: unknown dir '" + dir + "' (up, down, left, right, blob)");
     }
+    var blob = dir === "blob";
+    // The blob reads best with a firmer edge, a bit more noise and more wobble than the straight wipe.
+    opts = _lwDefaults(opts, blob ? { soft: 18, noise: 42, displace: 70 } : {});
+    if (blob) _lwOrigin(comp, opts);                           // validate before anything is built
     var cover = _lwOpt(opts, "cover", 0.5);
     if (!(cover >= 0.1 && cover <= 0.9)) throw new Error("liquid_wipe: cover must be 0.1 - 0.9");
 
@@ -169,7 +220,7 @@ function liquidWipe(comp, layerA, layerB, tCut, opts) {
     var iTd = disp > 0 ? fxp.addProperty("ADBE Turbulent Displace").propertyIndex : 0;
 
     var gw = fxp.property(iGw);
-    gw.name = "TR liquid wipe";
+    gw.name = blob ? "TR blob wipe" : "TR liquid wipe";
     var soft = _lwProp(gw, "Transition Softness"), done = _lwProp(gw, "Transition Completion");
     soft.setValue(_lwPct(_lwOpt(opts, "soft", 32)));
     _lwProp(gw, "Gradient Placement").setValue(3);             // 3 = Stretch Gradient to Fit

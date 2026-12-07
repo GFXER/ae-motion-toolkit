@@ -4,6 +4,12 @@
 
 ### Added
 
+- `transitions/liquid_wipe.jsx`: blob mode (`dir: "blob"`). The map becomes a radial ramp from `origin` (default the
+  comp centre, may sit off frame) to the farthest frame corner, so shot B swells out of that point as a wobbling
+  liquid blob and always ends up covering the frame. `closing: true` turns it around so B closes in from the edges.
+  Blob defaults to a firmer edge (softness 18 %, noise 42 %, displace 70); values you pass still win. A bad `origin`
+  throws before anything is built. The straight wipe is unchanged. Checked with a Node stand-in for the AE calls at
+  25, 30 and 60 fps (84/84); not run in AE.
 - `transitions/glow_dissolve.jsx`: `glowDissolve()` fades the next shot in over the outgoing one (n frames before
   the cut, 2n after) while a glow bloom and an exposure kick peak on the cut. It uses Sapphire S_UltraGlow when
   installed, then stock Glow, then a plugin-free blur bloom. `dipToColor()` hides a hard cut under a white, black or
