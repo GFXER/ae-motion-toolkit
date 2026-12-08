@@ -1,9 +1,21 @@
 # Changelog
 
-## Unreleased
+## v1.3.0 (2026-12-08)
+
+Four new transitions or modes (glitch, blob wipe, glow dissolve and dip, page peel), JSDoc for `text/` and `camera/`,
+and two small fixes. All stock After Effects (the glow dissolve uses Sapphire when it is there), scaled to the comp
+size and frame rate, checked with Node stand-ins for the AE calls, not run in AE yet.
 
 ### Added
 
+- `transitions/glitch_cut.jsx`: `glitchCut()` puts a glitch hit on a hard cut. Each shot gets three trimmed channel
+  copies on its side of the cut (green Normal, red and blue Add, pushed apart by Offset) for an RGB split, and an
+  adjustment layer on top tears horizontal slices sideways with a square-wave Wave Warp. One "TR Amount" slider on
+  that layer goes 0 -> 100 on the cut -> 0 on the 1:2 curve and drives everything; the random values jump every
+  `step` frames, counted in whole frames so they stay on the frame grid. Optional exposure kick, `seed` for several
+  cuts in one comp, `split: 0` or `slices: 0` to use one half only. The original layers are only trimmed to the cut.
+  Checked with a Node stand-in for the AE calls (expressions evaluated too) at 25, 30 and 60 fps, B above and below
+  A (252/252); not run in AE.
 - `transitions/liquid_wipe.jsx`: blob mode (`dir: "blob"`). The map becomes a radial ramp from `origin` (default the
   comp centre, may sit off frame) to the farthest frame corner, so shot B swells out of that point as a wobbling
   liquid blob and always ends up covering the frame. `closing: true` turns it around so B closes in from the edges.
