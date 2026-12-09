@@ -20,6 +20,11 @@
   Stock AE only. Checked with a Node stand-in for the AE calls (both demos, the folder reused on a second run, cut
   snapping at 24/25/30/60 fps, paperTear on both axes over the demo shots; 37/37); not run in AE. Grid is set by
   property index (2 Size From, 3 Corner, 6 Border, 10 Color, 11 Opacity).
+- `examples/glow_dissolve_demo.jsx` builds two demo comps, one with `glowDissolve()` and one with a white
+  `dipToColor()` held 2 f at 30 fps; it says so when neither Sapphire nor stock Glow was found and the stock blur
+  bloom was used. `examples/page_peel_demo.jsx` peels A off from the bottom-right corner on the cut (the demo shots
+  are comp-sized, so A is not precomposed). Checked with the same Node stand-in: layer order, in/out points, the
+  fade, dip and fold keys, and the no-glow-plugin fallback (55/55 with the earlier demos); not run in AE.
 
 ## v1.3.0 (2026-12-08)
 

@@ -132,6 +132,8 @@ The comps go into a project folder "ae-motion-toolkit demos"; nothing is saved.
 |---|---|
 | `examples/paper_tear_demo.jsx` | the demo comp with `paperTear()` on the cut |
 | `examples/glitch_cut_demo.jsx` | the demo comp with `glitchCut()` on the cut |
+| `examples/glow_dissolve_demo.jsx` | two comps: `glowDissolve()` and a white `dipToColor()` (2 f hold) on the cut |
+| `examples/page_peel_demo.jsx` | the demo comp with `pagePeel()` starting on the cut, B underneath |
 
 For any other transition that takes `(comp, layerA, layerB, tCut, opts)`, include `demo_shots.jsx` and call
 `demoShots("name", {w: 1920, h: 1080, fps: 25})`; it returns `{comp, A, B, tCut}`.
