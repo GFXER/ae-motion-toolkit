@@ -121,6 +121,21 @@ syntax-checked but has not been run in AE yet, so expect to fix small things.
 | `effects/style_777/type_777.jsx` | "777" style kit: Decode, scramble, font-cycle and micro/giant type helpers | untested |
 | `effects/style_777/wipe_777.jsx` | "777" style kit: Bar / column / band / staircase wipes, letterbox ratio changes | untested |
 
+## Examples
+
+`examples/` has scripts you run straight from **File > Scripts > Run Script File...** to see a transition without
+any footage. `demo_shots.jsx` builds a comp (1080x1920, 30 fps, 4 s) with two test shots, each its own precomp:
+a gradient, a grid, a big letter and a dot moving across, so position, scale, rotation and blur are easy to read.
+The comps go into a project folder "ae-motion-toolkit demos"; nothing is saved.
+
+| Script | Builds |
+|---|---|
+| `examples/paper_tear_demo.jsx` | the demo comp with `paperTear()` on the cut |
+| `examples/glitch_cut_demo.jsx` | the demo comp with `glitchCut()` on the cut |
+
+For any other transition that takes `(comp, layerA, layerB, tCut, opts)`, include `demo_shots.jsx` and call
+`demoShots("name", {w: 1920, h: 1080, fps: 25})`; it returns `{comp, A, B, tCut}`.
+
 ## Conventions
 
 - Layer names use prefixes `CTRL_ TXT_ ADJ_ SHP_ FX_ MATTE_ VID_ IMG_ PC_ GUIDE_ AUD_` and colour labels from

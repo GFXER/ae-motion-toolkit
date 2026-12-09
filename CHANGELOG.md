@@ -14,6 +14,12 @@
   with a Node stand-in for the AE calls at 25, 30 and 60 fps, both axes, B above and below A, including a test that
   the two masks cover the frame exactly once and that both halves end off frame (456/456); not run in AE. Roughen
   Edges is set by property index (3 Border, 4 Edge Sharpness, 6 Scale, 9 Complexity); check those in AE.
+- `examples/`: `demo_shots.jsx` builds a demo comp with two test shots (gradient, grid, a big letter, a moving dot;
+  each its own precomp, so there are handles everywhere) and a hard cut, for trying a transition without footage.
+  `paper_tear_demo.jsx` and `glitch_cut_demo.jsx` run from File > Scripts and put that transition on the cut.
+  Stock AE only. Checked with a Node stand-in for the AE calls (both demos, the folder reused on a second run, cut
+  snapping at 24/25/30/60 fps, paperTear on both axes over the demo shots; 37/37); not run in AE. Grid is set by
+  property index (2 Size From, 3 Corner, 6 Border, 10 Color, 11 Opacity).
 
 ## v1.3.0 (2026-12-08)
 
