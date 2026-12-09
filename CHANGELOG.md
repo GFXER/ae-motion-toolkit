@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- `transitions/paper_tear.jsx`: `paperTear()` rips shot A in two along a torn line and pulls the halves apart to show
+  shot B. The line is seeded (slow waves plus jitter), so the same seed gives the same tear and two cuts can differ.
+  Each half has a paper edge strip (masked solid, Roughen Edges, small shadow) parented to it and a drop shadow into
+  the gap; the edges fade in over the first frames so the first frame still looks like A. The halves travel on the
+  1:2 curve (a third of the way on the cut, off frame 2n frames later); the travel is computed from the line, the
+  rotation, the drift and the shadow, so nothing is left on screen at the end. B settles from 106 % and -0.7 stops.
+  `axis: "v"` tears top to bottom. Checks handles on both shots and precomposes A when it is transformed. Checked
+  with a Node stand-in for the AE calls at 25, 30 and 60 fps, both axes, B above and below A, including a test that
+  the two masks cover the frame exactly once and that both halves end off frame (456/456); not run in AE. Roughen
+  Edges is set by property index (3 Border, 4 Edge Sharpness, 6 Scale, 9 Complexity); check those in AE.
+
 ## v1.3.0 (2026-12-08)
 
 Four new transitions or modes (glitch, blob wipe, glow dissolve and dip, page peel), JSDoc for `text/` and `camera/`,
