@@ -25,6 +25,11 @@
   bloom was used. `examples/page_peel_demo.jsx` peels A off from the bottom-right corner on the cut (the demo shots
   are comp-sized, so A is not precomposed). Checked with the same Node stand-in: layer order, in/out points, the
   fade, dip and fold keys, and the no-glow-plugin fallback (55/55 with the earlier demos); not run in AE.
+- `examples/stretch_cut_demo.jsx` builds two demo comps: `stretchCut()` to the right, and a vertical stretch from a
+  line above the middle that turns round on the cut (`flipB`). `examples/liquid_wipe_demo.jsx` builds three: the
+  straight wipe from the bottom, a blob opening from the lower right, and a blob closing onto the centre; the map
+  comps go into the demo folder. Checked with a Node stand-in: layer order, key times and values, the direction flip
+  on the cut, the map layer index, footage handles, blob radius and a second run (57/57); not run in AE.
 
 ## v1.3.0 (2026-12-08)
 
