@@ -1,6 +1,9 @@
 # Changelog
 
-## Unreleased
+## v1.4.0 (2026-12-11)
+
+A paper-tear transition, and `examples/`: nine scripts that build demo comps, so a transition can be tried without
+footage. Checked with Node stand-ins for the AE calls, not run in AE yet.
 
 ### Added
 
@@ -30,6 +33,12 @@
   straight wipe from the bottom, a blob opening from the lower right, and a blob closing onto the centre; the map
   comps go into the demo folder. Checked with a Node stand-in: layer order, key times and values, the direction flip
   on the cut, the map layer index, footage handles, blob radius and a second run (57/57); not run in AE.
+- `examples/transform_cut_demo.jsx` builds four demo comps, one per `transformCut()` type (slide up, a 20 deg spin,
+  zoom-through, zoom punch). `examples/grid_reveal_demo.jsx` builds two: B flipping in as nine tiles, and A breaking
+  into nine tiles on the cut; the tile precomps go into the demo folder. `examples/slat_wipe_demo.jsx` builds two:
+  dark vertical slats, and wider paper-coloured horizontal ones. Checked with a Node stand-in at 24, 25, 30 and
+  60 fps: layer order, key times and values, the trimmed cut, tile coverage and sync, slat coverage, a second run and
+  the error path (274/274); not run in AE.
 
 ## v1.3.0 (2026-12-08)
 

@@ -136,6 +136,9 @@ The comps go into a project folder "ae-motion-toolkit demos"; nothing is saved.
 | `examples/page_peel_demo.jsx` | the demo comp with `pagePeel()` starting on the cut, B underneath |
 | `examples/stretch_cut_demo.jsx` | two comps: `stretchCut()` to the right, and a vertical one that turns round on the cut (`flipB`) |
 | `examples/liquid_wipe_demo.jsx` | three comps: `liquidWipe()` rising from the bottom, a blob opening from the lower right, and a blob closing onto the centre |
+| `examples/transform_cut_demo.jsx` | four comps, one per `transformCut()` type: slide up, spin (20 deg), zoom-through, zoom punch |
+| `examples/grid_reveal_demo.jsx` | two comps: `gridReveal()` with B flipping in as nine tiles, and A breaking into nine tiles on the cut |
+| `examples/slat_wipe_demo.jsx` | two comps: `slatWipe()` with dark vertical slats, and with wider paper-coloured horizontal ones |
 
 For any other transition that takes `(comp, layerA, layerB, tCut, opts)`, include `demo_shots.jsx` and call
 `demoShots("name", {w: 1920, h: 1080, fps: 25})`; it returns `{comp, A, B, tCut}`.
