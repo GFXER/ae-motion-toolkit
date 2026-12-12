@@ -29,7 +29,8 @@
 //                FLASH MASTER slider when it exists, default true)
 //   flashPair:   gap (frames @50 between the two flashes, default 3), amt (default 80), second (strength of the
 //                2nd flash as a factor, default 0.7), decay (default 5) + any cameraFlash option
-//   negStrobe:   kind ("neg" | "white", default "neg"), every (frames @50 between hits, default 2),
+//   negStrobe:   kind ("neg" | "white", default "neg"), every (frames @50 between hits, default 2, never under 2 f
+//                at the comp rate, so there is always a clean frame between two hits),
 //                contrast (Brightness & Contrast, default 45), amt (white kind: first strobe %, default 85, each
 //                next one 9 points softer), name
 //   invertPrelap: mode ("prelap" | "oncut", default "prelap"), pre (frames before the cut, default 3), name
@@ -142,7 +143,8 @@ function flashPair(comp, t, opts) {
 function negStrobe(comp, t, nFrames, opts) {
     var fd = comp.frameDuration;
     var t0 = _fsSnap(comp, t);
-    var every = _fsFr(comp, _fsOpt(opts, "every", 2), opts);
+    // at least 2 f apart: each hit is 1 f long, so 1 f apart is one solid invert (2 f @50 rounds to 1 f at 24-30 fps)
+    var every = Math.max(2, _fsFr(comp, _fsOpt(opts, "every", 2), opts));
     var kind = _fsOpt(opts, "kind", "neg");
     var base = _fsOpt(opts, "name", "FX_STROBE");
     var out = [];

@@ -63,7 +63,9 @@ function _cwKeys(p, t0, t1, v0, v1, kind) {
     p.setValueAtTime(t0, v0);
     p.setValueAtTime(t1, v1);
     var k0 = p.nearestKeyIndex(t0), k1 = p.nearestKeyIndex(t1);
-    var dims = (v0 instanceof Array) ? v0.length : 1, e0 = [], e1 = [];
+    // ease count follows the property, not the value: Scale is ThreeD even on a 2D layer set with [x, y]
+    var vt = p.propertyValueType, e0 = [], e1 = [];
+    var dims = (vt === PropertyValueType.ThreeD) ? 3 : (vt === PropertyValueType.TwoD) ? 2 : 1;
     var inf0 = (kind === 1) ? 10 : 80, inf1 = (kind === 1) ? 85 : 10;
     for (var i = 0; i < dims; i++) { e0.push(new KeyframeEase(0, inf0)); e1.push(new KeyframeEase(0, inf1)); }
     p.setTemporalEaseAtKey(k0, e0, e0);

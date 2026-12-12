@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- `examples/distort_transition_demo.jsx` builds two demo comps: the full lens warp and a subtle one (strength 0.6,
+  no rotation). `examples/flash_strobe_demo.jsx` builds four: a camera flash with an exposure kick under a FLASH
+  MASTER control, a flash pair, an 8 f negative strobe and an invert pre-lap. `examples/checker_wipe_demo.jsx` builds
+  two: ink/paper tiles with red accents from the top left, and two colours with bigger tiles from the bottom right;
+  the tile precomps go into the demo folder. With these, all twelve ported house transitions have a demo script.
+
+### Fixed
+
+- `checkerWipe()` gave Scale two ease values because the tiles are keyed with `[x, y]`. Scale is a three-dimension
+  property even on a 2D layer, so AE would have stopped on the first tile. The ease count now comes from the
+  property type.
+- `negStrobe()` with the default `every: 2` (frames at 50 fps) rounded to 1 f at 24-30 fps, so the 1 f hits ran
+  together into one solid invert. Hits are now at least 2 f apart at any frame rate.
+
 ## v1.4.0 (2026-12-11)
 
 A paper-tear transition, and `examples/`: nine scripts that build demo comps, so a transition can be tried without
