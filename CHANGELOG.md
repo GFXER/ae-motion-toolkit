@@ -9,8 +9,16 @@
   MASTER control, a flash pair, an 8 f negative strobe and an invert pre-lap. `examples/checker_wipe_demo.jsx` builds
   two: ink/paper tiles with red accents from the top left, and two colours with bigger tiles from the bottom right;
   the tile precomps go into the demo folder. With these, all twelve ported house transitions have a demo script.
+- Every function in `effects/style_777/` (109 across the six script files) now has a JSDoc header: parameters,
+  option fields with their defaults, units (comp frames, comp px, fractions of the comp size) and return values.
+  Notes where a function needs Sapphire, ignores an option, or sets every key on a property, not just its own.
 
 ### Fixed
+
+- `effects/style_777/wipe_777.jsx` held the same block of functions three times over (42 declarations, 16 distinct
+  functions). In ExtendScript the last declaration wins, so the file now keeps just those last versions and is a
+  third of the length. Nothing changes when it runs. Two older variants that could never be called are gone: a
+  shape-matte `t777BandReveal()` and a `t777SqueezeLeft()` that set the width from the source size.
 
 - `checkerWipe()` gave Scale two ease values because the tiles are keyed with `[x, y]`. Scale is a three-dimension
   property even on a 2D layer, so AE would have stopped on the first tile. The ease count now comes from the
