@@ -24,7 +24,21 @@
 
 if (typeof LBL === "undefined") { var LBL = {CONTROL:1,TEXT:2,ADJ:3,SHAPE:4,LIGHT:5,MATTE:7,VIDEO:8,STILL:9,PRECOMP:10,GUIDE:12,AUDIO:15}; }
 
+/**
+ * Option lookup: o[k] when it is defined, else the default.
+ * @param {Object} [o]
+ * @param {string} k
+ * @param {*} d  Default.
+ * @returns {*}
+ */
 function _crO(o, k, d) { return (o && o[k] !== undefined) ? o[k] : d; }
+/**
+ * Sets the first parameter found among several display names (plugin versions name them differently).
+ * @param {PropertyGroup} fx
+ * @param {string[]} names  Names to try in order.
+ * @param {*} v
+ * @returns {Property|null} The parameter that was set, or null (logged).
+ */
 function _crSet(fx, names, v) {
     for (var i = 0; i < names.length; i++) {
         try { var p = fx.property(names[i]); if (p) { p.setValue(v); return p; } } catch (e) {}
@@ -32,8 +46,30 @@ function _crSet(fx, names, v) {
     $.writeln("cCrtPrint: none of params found: " + names.join("/"));
     return null;
 }
+/**
+ * "#RRGGBB" to an AE colour array.
+ * @param {string} h
+ * @returns {number[]} [r, g, b] in 0-1.
+ */
 function _crHex(h) { return [parseInt(h.substr(1, 2), 16) / 255, parseInt(h.substr(3, 2), 16) / 255, parseInt(h.substr(5, 2), 16) / 255]; }
 
+/**
+ * "CRT Print" look: an adjustment layer from tOn to the comp end with CC Toner (5 tones) -> Posterize 8 ->
+ * colour halftone (S_HalfToneColor, else S_HalfTone) -> faint S_ScanLines -> Unsharp Mask, plus an optional
+ * 6 f (at 30 fps, scaled to the comp rate) "apply" hit: exposure blow-out, held invert frames, settle.
+ * Missing effects or parameters are logged, not fatal.
+ * @param {CompItem} comp
+ * @param {number} tOn  Seconds.
+ * @param {Object} [opts]
+ * @param {number} [opts.cell=24]       Halftone dot size in px at 2160 wide (scaled to the comp width).
+ * @param {number[][]} [opts.tones]     5 colours, highlights to shadows (default #FFE6FF, #18C8FF, #7B2CFF,
+ *                                      #2A00C8, #02000C).
+ * @param {boolean} [opts.scan=true]    Scanlines.
+ * @param {boolean} [opts.hit=true]     The apply hit (second adjustment layer, ADJ_crt_hit).
+ * @param {number} [opts.angle=45]      Halftone angle.
+ * @returns {AVLayer} The look adjustment layer (ADJ_crt_print).
+ * @remarks CC Toner's "Tones" menu index for Pentone is a guess (2); check in AE.
+ */
 function cCrtPrint(comp, tOn, opts) {
     var fd = comp.frameDuration;
     var fps = Math.round(1 / fd);

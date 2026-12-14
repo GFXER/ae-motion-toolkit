@@ -12,8 +12,15 @@
 - Every function in `effects/style_777/` (109 across the six script files) now has a JSDoc header: parameters,
   option fields with their defaults, units (comp frames, comp px, fractions of the comp size) and return values.
   Notes where a function needs Sapphire, ignores an option, or sets every key on a property, not just its own.
+- JSDoc headers for the first twelve top-level files in `effects/` (`a_ink_halo.jsx` to `effect_ideas_p7.jsx`, 82
+  functions, helpers included): options with defaults, units (seconds, frames, comp px), what each returns, which
+  plugin is tried first and what the stock fallback leaves unset. The other eleven files come next.
 
 ### Fixed
+
+- `bulgeLand()` in `effects/b_card_hook.jsx` eased Scale with a single ease value. Scale needs one per dimension
+  (three once `cardWobble()` has made the card 3D), so AE would have stopped on the first key. `_chEase()` now
+  sizes the ease list from the key value and stays at one for 1D and spatial properties.
 
 - `effects/style_777/wipe_777.jsx` held the same block of functions three times over (42 declarations, 16 distinct
   functions). In ExtendScript the last declaration wins, so the file now keeps just those last versions and is a

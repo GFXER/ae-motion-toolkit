@@ -20,9 +20,27 @@ var EI_LBL = {
 };
 var EI_CURVE = [0.90, 0.01, 0.06, 1.00];
 
+/**
+ * Logs one line to the ExtendScript console, prefixed with the file name.
+ * @param {string} msg
+ * @returns {void}
+ */
 function eiLog(msg) { try { $.writeln("[effect_ideas_p7] " + msg); } catch (e) {} }
+/**
+ * Sets an effect parameter by display name; errors are logged.
+ * @param {PropertyGroup} fx
+ * @param {string} name
+ * @param {*} v
+ * @returns {boolean} true when set.
+ */
 function eiSet(fx, name, v) { try { fx.property(name).setValue(v); return true; } catch (e) { eiLog(fx.name + "." + name + ": " + String(e.message)); return false; } }
 // add effect by first matchName/display name that works; returns the fetched effect (re-fetched by index)
+/**
+ * Adds the first effect in the list that is installed.
+ * @param {AVLayer} L
+ * @param {string[]} names  Match names or display names.
+ * @returns {PropertyGroup|null} The added effect (re-fetched by index), or null (logged).
+ */
 function eiAddFx(L, names) {
     var fxg = L.property("ADBE Effect Parade"), q;
     for (q = 0; q < names.length; q++) {
@@ -31,11 +49,38 @@ function eiAddFx(L, names) {
     eiLog("no effect from: " + names.join(", ")); return null;
 }
 // fetch effect by index after all adds (adding effects invalidates earlier references)
+/**
+ * Effect by parade index (fetch after all adds; adding effects makes earlier references stale).
+ * @param {AVLayer} L
+ * @param {number} idx
+ * @returns {PropertyGroup}
+ */
 function eiFx(L, idx) { return L.property("ADBE Effect Parade").property(idx); }
+/**
+ * Number of effects on the layer (= index of the last one).
+ * @param {AVLayer} L
+ * @returns {number}
+ */
 function eiIdx(L) { return L.property("ADBE Effect Parade").numProperties; }
+/**
+ * eiAddFx, returning the index instead of the effect.
+ * @param {AVLayer} L
+ * @param {string[]} names
+ * @returns {number} Parade index, or 0.
+ */
 function eiAddFxIdx(L, names) { var e = eiAddFx(L, names); return e ? eiIdx(L) : 0; }
 
 // 1D two-key move with a Flow/CSS cubic-bezier converted to AE ease
+/**
+ * Two keys on a 1D property with a Flow/CSS cubic-bezier converted to AE speed + influence.
+ * @param {Property} prop  1D property.
+ * @param {number} t0  Seconds.
+ * @param {number} v0
+ * @param {number} t1  Seconds.
+ * @param {number} v1
+ * @param {number[]} [curve=EI_CURVE]  [x1, y1, x2, y2] (default 0.90, 0.01, 0.06, 1.00).
+ * @returns {void}
+ */
 function eiKeyCurve(prop, t0, v0, t1, v1, curve) {
     curve = curve || EI_CURVE;
     var k0 = prop.addKey(t0); prop.setValueAtKey(k0, v0);
@@ -49,6 +94,11 @@ function eiKeyCurve(prop, t0, v0, t1, v1, curve) {
         prop.setTemporalEaseAtKey(k1, [new KeyframeEase(((1 - curve[3]) / (1 - x2)) * slope, iI)], [new KeyframeEase(0, iI)]);
     } catch (e) { eiLog("ease " + prop.name + ": " + String(e.message)); }
 }
+/**
+ * Adds a glow: S_Glow, else stock Glow. (The inline comment mentions Deep Glow 2 first; it is not tried.)
+ * @param {AVLayer} L
+ * @returns {PropertyGroup|null}
+ */
 function eiGlow(L) {   // Deep Glow 2 (owned) -> Sapphire -> stock
     return eiAddFx(L, ["S_Glow", "ADBE Glo2"]);
 }
@@ -56,6 +106,22 @@ function eiGlow(L) {   // Deep Glow 2 (owned) -> Sapphire -> stock
 // ---------- 1. Mr. Mercury droplets ----------
 // opts: {radius:5, birth:1, longevity:2, velocity:1, gravity:1, birthSize:0.15, deathSize:0.75, producer:[x,y],
 //        tint:[r,g,b] (null = none), glow:true}
+/**
+ * Mercury droplets: a copy of the layer on top with CC Mr. Mercury (+ optional Tint, + glow).
+ * @param {AVLayer} layer
+ * @param {Object} [opts]
+ * @param {number} [opts.radius=5]       Radius X and Y.
+ * @param {number[]} [opts.producer]     [x, y] producer point.
+ * @param {number} [opts.velocity=1]
+ * @param {number} [opts.birth=1]        Birth Rate.
+ * @param {number} [opts.longevity=2]    Seconds.
+ * @param {number} [opts.gravity=1]
+ * @param {number} [opts.birthSize=0.15]
+ * @param {number} [opts.deathSize=0.75]
+ * @param {number[]|null} [opts.tint]    Tint "Map White To" at 60 % (null = no Tint).
+ * @param {boolean} [opts.glow=true]
+ * @returns {AVLayer} The copy (FX_MERCURY_<name>).
+ */
 function mercuryDroplets(layer, opts) {
     opts = opts || {};
     var top = layer.duplicate();
@@ -86,6 +152,14 @@ function mercuryDroplets(layer, opts) {
 }
 
 // ---------- 2. Typewriter ----------
+/**
+ * Typewriter rebuilt as a text animator: Opacity 0 with a range selector (smoothness 0) whose Start goes
+ * 0 > 100 linearly.
+ * @param {TextLayer} textLayer
+ * @param {number} t0  Seconds.
+ * @param {number} t1  Seconds.
+ * @returns {PropertyGroup} The "Typewriter" animator.
+ */
 function typewriterText(textLayer, t0, t1) {
     var anims = textLayer.property("ADBE Text Properties").property("ADBE Text Animators");
     anims.addProperty("ADBE Text Animator");
@@ -108,6 +182,15 @@ function typewriterText(textLayer, t0, t1) {
 
 // ---------- 3. Ransom / magazine letter ----------
 // footage = a PNG-sequence FootageItem of one letter's variants (import W1.png with sequence on).
+/**
+ * Ransom / magazine letter: one letter's PNG sequence (W1, W2, W3 ...) cycling stepped at a low rate through a
+ * time-remap expression, from the layer start to the comp end.
+ * @param {CompItem} comp
+ * @param {FootageItem} footage  The letter's variants imported as a sequence.
+ * @param {number[]} pos   [x, y] comp px.
+ * @param {number} [fps=12]  Cycle rate (8-12 looks right).
+ * @returns {AVLayer} IMG_LETTER_<name>.
+ */
 function ransomLetter(comp, footage, pos, fps) {
     var L = comp.layers.add(footage);
     L.name = "IMG_LETTER_" + footage.name;
@@ -126,6 +209,28 @@ function ransomLetter(comp, footage, pos, fps) {
 // ---------- 4. Tracking box ----------
 // target: Layer to follow (its anchor via toComp, lagged) or null + opts.pos. opts: {w,h,color,stroke,lag,
 //   gapEvery:[min,max] frames, gapLen:[1,2], jolt: max deg, bw: true (Tint on target), glow:true, t0, t1}
+/**
+ * Tracking box: a stroked rectangle + crosshair shape that loosely follows a target (anchor via toComp,
+ * lagged), with random 1-2 f gaps and small rotation jolts on hold keys, plus a glow. Gap timing uses
+ * Math.random, so every run differs.
+ * @param {CompItem} comp
+ * @param {Layer|null} target  Layer to follow, or null for a fixed opts.pos.
+ * @param {Object} [opts]
+ * @param {number} [opts.w=520]
+ * @param {number} [opts.h=1100]
+ * @param {number[]} [opts.color=[1,0,0]]
+ * @param {number} [opts.stroke]       Default max(4, round(comp.height / 480)).
+ * @param {number} [opts.lag=0.08]     Follow lag, seconds.
+ * @param {number[]} [opts.pos]        Fixed position when target is null (default comp centre).
+ * @param {number[]} [opts.gapEvery=[6,14]]  Frames between gaps (random in range).
+ * @param {number[]} [opts.gapLen=[1,2]]     Gap length in frames.
+ * @param {number} [opts.jolt=4]       Max rotation jolt, degrees.
+ * @param {boolean} [opts.bw=false]    Tint + B&C +12 on the target.
+ * @param {boolean} [opts.glow=true]   Sapphire glows clip to layer bounds: precompose if it clips.
+ * @param {number} [opts.t0]           Default target in point (or 0).
+ * @param {number} [opts.t1]           Default target out point (or comp end).
+ * @returns {ShapeLayer} SHP_TRACKBOX.
+ */
 function trackingBox(comp, target, opts) {
     opts = opts || {};
     var fd = comp.frameDuration;
@@ -191,6 +296,19 @@ function trackingBox(comp, target, opts) {
 
 // ---------- 5. Horizontal turbulence hit ----------
 // opts: {amount:400, size:17, pre: frames before (default fps/30), post: frames after (default 2*pre)}
+/**
+ * Horizontal turbulence hit: Turbulent Displace (Horizontal, complexity 1) with Amount 0 > amount > 0 around
+ * tHit, 1:2 frames, easy ease.
+ * @param {AVLayer} layer
+ * @param {number} tHit  Seconds (peak).
+ * @param {Object} [opts]
+ * @param {number} [opts.amount=400]
+ * @param {number} [opts.size=17]
+ * @param {number} [opts.pre]   Frames before the hit (default max(1, round(fps/30))).
+ * @param {number} [opts.post]  Frames after (default 2 * pre).
+ * @returns {PropertyGroup|null} The effect, or null when it could not be added.
+ * @remarks Displacement menu index 8 = Horizontal is unverified.
+ */
 function horizontalTurbulence(layer, tHit, opts) {
     opts = opts || {};
     var comp = layer.containingComp, fd = comp.frameDuration, fps = Math.round(1 / fd);
@@ -216,6 +334,18 @@ function horizontalTurbulence(layer, tHit, opts) {
 
 // ---------- 6. CC Scatterize out ----------
 // opts: {scatter: 150, twist: 90 (deg, Right Twist), left: false, curve}
+/**
+ * CC Scatterize out: Scatter 0 > N and a Right (or Left) Twist on the Flow curve.
+ * @param {AVLayer} layer
+ * @param {number} t0      Seconds.
+ * @param {number} frames  Length in frames.
+ * @param {Object} [opts]
+ * @param {number} [opts.scatter=150]
+ * @param {number} [opts.twist=90]   Degrees.
+ * @param {boolean} [opts.left=false]  Left Twist instead of Right Twist.
+ * @param {number[]} [opts.curve]    Bezier for eiKeyCurve (default EI_CURVE).
+ * @returns {PropertyGroup|null} The effect, or null when it could not be added.
+ */
 function scatterizeOut(layer, t0, frames, opts) {
     opts = opts || {};
     var fd = layer.containingComp.frameDuration;

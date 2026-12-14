@@ -36,6 +36,22 @@
 //   shadow         true/false (default true); shadowOpacity (default 34)
 // Returns {ctrl, turn, front, back, frontComp, backComp, shadows, turnEnd, flipAt, flipEnd}
 
+/**
+ * Product-card turn + flip reveal: the card turns 180 deg in plane (1:2 ease, small overshoot, scale breathe),
+ * holds upside down with a slow drift and idle float, then flips 180 deg around Y to show a back face built
+ * from a film still (framed photo card with optional title and caption pill). Builds its own front/back
+ * precomps, a control null and soft shadows. The full option list with defaults is in the header comment above.
+ * @param {CompItem} comp  Needs a 3D camera for real depth (falls back to the default view).
+ * @param {Object} opts
+ * @param {FootageItem|string} opts.front  Card PNG with alpha (item or absolute path).
+ * @param {FootageItem|string} opts.still  Film still for the back face.
+ * @param {number} [opts.t=0.5]            Turn start, seconds.
+ * @param {number} [opts.flipAt]           Absolute flip time (default turn end + holdDur 1.0).
+ * @param {string} [opts.caption=""]       Caption pill text ("" = none).
+ * @returns {{ctrl: Layer, turn: Layer, front: AVLayer, back: AVLayer, frontComp: CompItem, backComp: CompItem,
+ *           shadows: AVLayer[], turnEnd: number, flipAt: number, flipEnd: number}}
+ * @throws {Error} When a front/still path does not exist.
+ */
 function cardTurnReveal(comp, opts) {
   var o = opts || {};
   function d(k, v) { return (o[k] === undefined || o[k] === null) ? v : o[k]; }

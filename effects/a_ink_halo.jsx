@@ -28,9 +28,28 @@
 
 if (typeof LBL === "undefined") { var LBL = {CONTROL:1,TEXT:2,ADJ:3,SHAPE:4,LIGHT:5,MATTE:7,VIDEO:8,STILL:9,PRECOMP:10,GUIDE:12,AUDIO:15}; }
 
+/**
+ * Option lookup: o[k] when it is defined, else the default.
+ * @param {Object} [o]  Options object (may be null/undefined).
+ * @param {string} k    Key.
+ * @param {*} d         Default.
+ * @returns {*}
+ */
 function _iho(o, k, d) { return (o && o[k] !== undefined) ? o[k] : d; }
+/**
+ * "#RRGGBB" to an AE colour array.
+ * @param {string} h  Hex colour with a leading "#".
+ * @returns {number[]} [r, g, b] in 0-1.
+ */
 function _ihHex(h) { return [parseInt(h.substr(1, 2), 16) / 255, parseInt(h.substr(3, 2), 16) / 255, parseInt(h.substr(5, 2), 16) / 255]; }
 
+/**
+ * Sets an effect parameter by display name; a missing name or a failed set is logged, not thrown.
+ * @param {PropertyGroup} fx  The effect.
+ * @param {string} name       Parameter display name.
+ * @param {*} v               Value.
+ * @returns {Property|null} The parameter, or null when it was not found.
+ */
 function _ihSet(fx, name, v) {
     var p = null;
     try { p = fx.property(name); } catch (e) { p = null; }
@@ -39,6 +58,23 @@ function _ihSet(fx, name, v) {
     return p;
 }
 
+/**
+ * "InkHalo" look on one adjustment layer: Invert -> Levels (crisp paper whites) -> Tint (ink red-black / pink
+ * paper) -> red glow halo -> Exposure, with an optional 2 f white burn-in that pops the look in.
+ * Glow is stock Glow (ADBE Glo2); if AE has none, a restrained S_Glow is added instead and the stock Glow
+ * parameter names below are logged as missing.
+ * @param {CompItem} comp
+ * @param {number} tIn   Look start in seconds (the layer starts 2 f earlier for the burn-in).
+ * @param {number} tOut  Look end in seconds.
+ * @param {Object} [opts]
+ * @param {boolean} [opts.burn=true]      Exposure 0 > +3.5 > 0 over 2 f + 2 f around tIn, while Tint goes 0 > 100
+ *                                        and Invert's Blend With Original 100 > 0 over tIn-1f..tIn+1f.
+ * @param {boolean} [opts.halftone=true]  Adds a second adjustment layer (Multiply, 55 %) with S_HalfTone, params not
+ *                                        set (probe them in AE). Skipped with a log line without Sapphire.
+ * @param {string} [opts.ink="#3A0508"]    Tint "Map Black To".
+ * @param {string} [opts.paper="#F4E4E6"]  Tint "Map White To".
+ * @returns {AVLayer} The look adjustment layer (ADJ_INKHALO).
+ */
 function inkHalo(comp, tIn, tOut, opts) {
     var fd = comp.frameDuration, k = comp.width / 1080;
     var adj = comp.layers.addSolid([1, 1, 1], "ADJ_INKHALO", comp.width, comp.height, comp.pixelAspect, comp.duration);

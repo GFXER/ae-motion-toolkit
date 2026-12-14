@@ -14,8 +14,30 @@
 // Sapphire params are not probed: check fx.property(i).name first. Not yet run in AE.
 
 if (typeof LBL === "undefined") { var LBL = {CONTROL:1,TEXT:2,ADJ:3,SHAPE:4,LIGHT:5,MATTE:7,VIDEO:8,STILL:9,PRECOMP:10,GUIDE:12,AUDIO:15}; }
+/**
+ * Option lookup: o[k] when it is defined, else the default.
+ * @param {Object} [o]
+ * @param {string} k
+ * @param {*} d  Default.
+ * @returns {*}
+ */
 function _sbo(o, k, d) { return (o && o[k] !== undefined) ? o[k] : d; }
+/**
+ * Sets an effect parameter by display name; misses and errors are logged. Safe to call with a null effect
+ * (the error is caught and logged).
+ * @param {PropertyGroup} fx
+ * @param {string} name
+ * @param {*} v
+ * @returns {void}
+ */
 function _sbSet(fx, name, v) { try { var p = fx.property(name); if (p) p.setValue(v); else $.writeln("subjBG: no param " + name); } catch (e) { $.writeln("subjBG " + name + ": " + String(e.message) + " L" + e.line); } }
+/**
+ * Adds an effect by match name, trying a fallback match name when the first is not installed.
+ * @param {AVLayer} layer
+ * @param {string} mn                 Match name.
+ * @param {string|null} [fallback]    Second match name to try.
+ * @returns {PropertyGroup|null} A fresh reference to the added effect, or null.
+ */
 function _sbAdd(layer, mn, fallback) {
     var fxp = layer.property("ADBE Effect Parade"), f = null;
     try { f = fxp.addProperty(mn); } catch (e) { f = null; }
@@ -23,6 +45,18 @@ function _sbAdd(layer, mn, fallback) {
     return f ? fxp.property(fxp.numProperties) : null;   // fresh reference
 }
 
+/**
+ * Speed-chroma background: a BG duplicate with Directional Blur + chromatic split (S_BlurChroma, else
+ * PC_ChromaticAberration) + Vibrance 40, in Linear Light over the sharp BG. The subject stays untouched above.
+ * @param {CompItem} comp  Not used.
+ * @param {AVLayer} bg
+ * @param {Object} [opts]
+ * @param {number} [opts.angle=90]  Directional Blur direction in degrees.
+ * @param {number} [opts.len=90]    Blur Length.
+ * @param {number} [opts.ca=25]     First parameter of PC_ChromaticAberration (only for that fallback).
+ * @param {number} [opts.op=70]     Opacity % of the streak copy.
+ * @returns {AVLayer} The streak copy (VID_BG_SPEEDCHROMA).
+ */
 function speedChroma(comp, bg, opts) {
     var d = bg.duplicate(); d.name = "VID_BG_SPEEDCHROMA"; d.label = LBL.VIDEO; d.moveBefore(bg);
     var db = _sbAdd(d, "ADBE Motion Blur");               // Directional Blur
@@ -36,6 +70,19 @@ function speedChroma(comp, bg, opts) {
     return d;
 }
 
+/**
+ * Trippy halo: a Screen copy of the subject behind it with Echo (Maximum) + evolving Turbulent Displace +
+ * Colorama hue cycle + glow + a rising Transform offset, so colour smoke rises off the body. Optionally
+ * desaturates the BG (Hue/Sat master saturation -60, index not probed).
+ * @param {CompItem} comp      Used for the frame duration.
+ * @param {AVLayer} subj       Subject cut-out.
+ * @param {AVLayer|null} bg    Background to desaturate, or null.
+ * @param {Object} [opts]
+ * @param {number} [opts.lag=2]      Echo time in frames (negative = trails behind).
+ * @param {number} [opts.echoes=8]   Number Of Echoes.
+ * @param {number} [opts.amount=70]  Turbulent Displace amount.
+ * @returns {AVLayer} The halo copy (FX_TRIPPY_HALO).
+ */
 function trippyHalo(comp, subj, bg, opts) {
     if (bg) { var hs = _sbAdd(bg, "ADBE HUE SATURATION"); try { hs.property(4).setValue(-60); } catch (e) {} }  // master sat (index may differ; probe)
     var h = subj.duplicate(); h.name = "FX_TRIPPY_HALO"; h.label = LBL.LIGHT; h.moveAfter(subj);
@@ -57,6 +104,15 @@ function trippyHalo(comp, subj, bg, opts) {
     return h;
 }
 
+/**
+ * Aura: a Screen copy of a roto'd part (e.g. hands) with S_GlowAura; without Sapphire a stock chain instead:
+ * Fill -> Turbulent Displace (evolving) -> Gaussian Blur -> Glow.
+ * @param {CompItem} comp  Not used.
+ * @param {AVLayer} part
+ * @param {Object} [opts]
+ * @param {number[]} [opts.color=[0.55,1,0.2]]  Fill colour (stock fallback only; S_GlowAura keeps its defaults).
+ * @returns {AVLayer} The aura copy (FX_AURA).
+ */
 function auraGlow(comp, part, opts) {
     var a = part.duplicate(); a.name = "FX_AURA"; a.label = LBL.LIGHT; a.moveBefore(part);
     a.blendingMode = BlendingMode.SCREEN;
@@ -73,6 +129,18 @@ function auraGlow(comp, part, opts) {
 }
 
 // items: array of FootageItems; stepFrames 2 (ref: images at 2-frame duration, nested, Fill Frame)
+/**
+ * Mixed fill: images/clips stepped every few frames inside the subject matte, Color Dodge over the subject. Each
+ * step gets its own matte duplicate (precompose them for a lighter project).
+ * @param {CompItem} comp
+ * @param {AVLayer} subjMatte     Alpha matte of the subject; duplicated per step.
+ * @param {FootageItem[]} items   Cycled in order.
+ * @param {number} tIn            Start in seconds.
+ * @param {number} tOut           End in seconds (last step is cut to it).
+ * @param {Object} [opts]
+ * @param {number} [opts.stepFrames=2]
+ * @returns {AVLayer[]} The image layers (IMG_MIX_n), empty when items is empty.
+ */
 function mixedFill(comp, subjMatte, items, tIn, tOut, opts) {
     var step = _sbo(opts, "stepFrames", 2) * comp.frameDuration, out = [], t = tIn, k = 0;
     while (t < tOut && items.length) {

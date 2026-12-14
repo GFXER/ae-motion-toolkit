@@ -20,12 +20,36 @@
 var DS_LBL_PC = (typeof LBL !== "undefined" && LBL.PC) ? LBL.PC : 10;
 var DS_LBL_ADJ = (typeof LBL !== "undefined" && LBL.ADJ) ? LBL.ADJ : 3;
 
+/**
+ * Logs one line to the ExtendScript console, prefixed with the file name.
+ * @param {string} msg
+ * @returns {void}
+ */
 function dsLog(msg) { try { $.writeln("[depth_scan] " + msg); } catch (e) {} }
+/**
+ * Adds an effect by match name; failures are logged.
+ * @param {AVLayer} L
+ * @param {string} mn  Match name.
+ * @returns {PropertyGroup|null} The effect as returned by addProperty (re-fetch with dsGet after more adds).
+ */
 function dsFx(L, mn) {
     try { return L.property("ADBE Effect Parade").addProperty(mn); }
     catch (e) { dsLog("addProperty failed " + mn + ": " + String(e.message) + " L" + e.line); return null; }
 }
+/**
+ * Re-fetches an effect by its name (references go stale after other effects are added).
+ * @param {AVLayer} L
+ * @param {PropertyGroup|null} fx
+ * @returns {PropertyGroup|null}
+ */
 function dsGet(L, fx) { return fx ? L.property("ADBE Effect Parade").property(fx.name) : null; }
+/**
+ * Finds an effect parameter by display names, then by index.
+ * @param {PropertyGroup|null} fx
+ * @param {string[]} names  Names to try in order.
+ * @param {number} [idx]    Index fallback (0 = none).
+ * @returns {Property|null} Logged when not found.
+ */
 function dsProp(fx, names, idx) {
     var q, p = null;
     if (!fx) return null;
@@ -33,11 +57,26 @@ function dsProp(fx, names, idx) {
     if (idx) { try { return fx.property(idx); } catch (e2) {} }
     dsLog("prop not found: " + names[0]); return null;
 }
+/**
+ * dsProp + setValue; a failed set is logged.
+ * @param {PropertyGroup|null} fx
+ * @param {string[]} names
+ * @param {number} idx  Index fallback (0 = none).
+ * @param {*} v
+ * @returns {Property|null}
+ */
 function dsSet(fx, names, idx, v) {
     var p = dsProp(fx, names, idx);
     if (p) { try { p.setValue(v); } catch (e) { dsLog("set failed " + names[0] + ": " + String(e.message) + " L" + e.line); } }
     return p;
 }
+/**
+ * Sets a dropdown parameter by its item label (via propertyParameters), else to a fallback index.
+ * @param {Property|null} p
+ * @param {string} label     Case-insensitive menu label.
+ * @param {number} fallback  1-based menu index when the label is not found.
+ * @returns {void}
+ */
 function dsDrop(p, label, fallback) {
     if (!p) return;
     var q, lst = null;
@@ -45,6 +84,13 @@ function dsDrop(p, label, fallback) {
     if (lst) { for (q = 0; q < lst.length; q++) { if (String(lst[q]).toLowerCase() === label.toLowerCase()) { p.setValue(q + 1); return; } } }
     try { p.setValue(fallback); } catch (e2) { dsLog("dropdown failed " + label); }
 }
+/**
+ * Same temporal ease on one key, trying 1, 2 and 3 dimensions until AE accepts it.
+ * @param {Property} p
+ * @param {number} k    Key index.
+ * @param {number} inf  Influence % (both sides, speed 0).
+ * @returns {void}
+ */
 function dsEase(p, k, inf) {
     var dims = [1, 2, 3], d, q, a;
     for (d = 0; d < dims.length; d++) {
@@ -52,6 +98,14 @@ function dsEase(p, k, inf) {
         try { p.setTemporalEaseAtKey(k, a, a); return; } catch (e) {}
     }
 }
+/**
+ * Adds keys at the given times with the given values and eases each one.
+ * @param {Property|null} p
+ * @param {number[]} times  Seconds.
+ * @param {Array} vals      Same length as times.
+ * @param {number} [inf=33.333]  Influence %.
+ * @returns {void}
+ */
 function dsKeys(p, times, vals, inf) {
     if (!p) return;
     var q, k;
@@ -61,6 +115,32 @@ function dsKeys(p, times, vals, inf) {
 // opts: t0, t1 (scan keys span), grid, ballSize, displace [a,b], twist [a,b], keys [[t, displace, twist], ...],
 //       pulseF30 (exposure ramp length in frames @30, default 4), pulseStops (1), color [r,g,b] (neon green),
 //       glowThr (72.9), glowRad (50 * k), glowInt (1), lensSize (187), lensConv (72), lens (true)
+/**
+ * Green depth-scan / point-cloud look on a precomp layer: CC Ball Action (keyed displace + twist) -> Exposure
+ * pulse looped with loopOut("cycle") -> Glow -> Tint black > neon -> CC Lens bulge. Values are the tutorial's,
+ * scaled to the comp width (k = width / 1920).
+ * @param {CompItem} comp
+ * @param {AVLayer} L  A precomp of the footage (effect order matters).
+ * @param {Object} [opts]
+ * @param {number} [opts.t0]   Scan keys start, seconds (default L.inPoint); also the pulse start.
+ * @param {number} [opts.t1]   Scan keys end (default L.outPoint).
+ * @param {number} [opts.grid]  Grid Spacing (default max(2, round(2k)), same ball count per image as 1080p).
+ * @param {number} [opts.ballSize=50]
+ * @param {number[]} [opts.displace=[77,148]]  Displace at t0 and t1.
+ * @param {number[]} [opts.twist=[-12,3]]      Twist Angle at t0 and t1.
+ * @param {Array} [opts.keys]       [[t, displace, twist], ...] replaces displace/twist/t0/t1 keys.
+ * @param {number} [opts.pulseF30=4]   Exposure ramp length in frames at 30 fps (converted to seconds).
+ * @param {number} [opts.pulseStops=1]
+ * @param {number[]} [opts.color=[0.33,1,0.25]]  Tint "Map White To".
+ * @param {number} [opts.glowThr=72.9]
+ * @param {number} [opts.glowRad]   Default 50 * k.
+ * @param {number} [opts.glowInt=1]
+ * @param {boolean} [opts.lens=true]  false = no CC Lens.
+ * @param {number} [opts.lensSize=187]
+ * @param {number} [opts.lensConv=72]
+ * @returns {AVLayer} The same layer.
+ * @remarks Uses `||` for defaults, so 0 is not accepted for grid, ballSize, glow values or lensSize.
+ */
 function depthScan(comp, L, opts) {
     opts = opts || {};
     var k = comp.width / 1920;
@@ -106,6 +186,18 @@ function depthScan(comp, L, opts) {
 // Our addition (not in the tutorial): scan -> live hand-off. scanLayer = depth-scanned precomp above liveLayer.
 // Over the last beat the scan "collapses": displace 148 -> 0 and ball size 50 -> 100 (balls merge into the
 // image) in 12 f @30 (24 f @60), then a 2 f opacity cut to live on tCut with a 6 f Exposure +1.5 -> 0 flash.
+/**
+ * Scan > live hand-off on a beat (not in the tutorial): over 0.4 s before tCut the balls collapse (displace >
+ * 0, ball size > 100), the scan layer fades out in the last 2 f, and a 0.2 s Exposure flash (flashStops > 0)
+ * starts on the cut.
+ * @param {CompItem} comp
+ * @param {AVLayer} scanLayer         A layer already run through depthScan, above the live layer.
+ * @param {AVLayer|null} liveLayer    Only checked for presence: when set, the flash is moved above scanLayer.
+ * @param {number} tCut               Seconds.
+ * @param {Object} [opts]
+ * @param {number} [opts.flashStops=1.5]
+ * @returns {AVLayer|null} The flash adjustment layer, or null when scanLayer has no CC Ball Action.
+ */
 function depthScanReveal(comp, scanLayer, liveLayer, tCut, opts) {
     opts = opts || {};
     var ba = scanLayer.property("ADBE Effect Parade").property("CC Ball Action");

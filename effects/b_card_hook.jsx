@@ -18,9 +18,39 @@
 // Not yet run in AE.
 
 if (typeof LBL === "undefined") { var LBL = {CONTROL:1,TEXT:2,ADJ:3,SHAPE:4,LIGHT:5,MATTE:7,VIDEO:8,STILL:9,PRECOMP:10,GUIDE:12,AUDIO:15}; }
+/**
+ * Option lookup: o[k] when it is defined, else the default.
+ * @param {Object} [o]
+ * @param {string} k
+ * @param {*} d  Default.
+ * @returns {*}
+ */
 function _cho(o, k, d) { return (o && o[k] !== undefined) ? o[k] : d; }
-function _chEase(p, outInf, inInf) { for (var k = 1; k <= p.numKeys; k++) p.setTemporalEaseAtKey(k, [new KeyframeEase(0, inInf)], [new KeyframeEase(0, outInf)]); }
+/**
+ * Same temporal ease on every key of a property (speed 0). Gives one KeyframeEase per dimension for
+ * non-spatial multi-dimensional properties such as Scale (AE throws on a wrong count), one otherwise.
+ * @param {Property} p
+ * @param {number} outInf    Outgoing influence %.
+ * @param {number} inInf     Incoming influence %.
+ * @returns {void}
+ */
+function _chEase(p, outInf, inInf) {
+    for (var k = 1; k <= p.numKeys; k++) {
+        var v = p.keyValue(k), n = (v instanceof Array && !p.isSpatial) ? v.length : 1, a = [], b = [];
+        for (var q = 0; q < n; q++) { a.push(new KeyframeEase(0, inInf)); b.push(new KeyframeEase(0, outInf)); }
+        p.setTemporalEaseAtKey(k, a, b);
+    }
+}
 
+/**
+ * Makes a card layer 3D with a slow sine wobble (Y, X at 0.6x amp, Z around -3 deg) via expressions, tries a
+ * layer-style stroke and adds a soft Drop Shadow (60 % opacity, distance 30, softness 80).
+ * @param {AVLayer} card
+ * @param {Object} [opts]
+ * @param {number} [opts.amp=8]     Y rotation amplitude in degrees.
+ * @param {number} [opts.period=3]  Y period in seconds (X uses 1.3x, Z 1.7x).
+ * @returns {AVLayer} The same card.
+ */
 function cardWobble(card, opts) {
     var a = _cho(opts, "amp", 8), per = _cho(opts, "period", 3);
     card.threeDLayer = true;
@@ -37,6 +67,15 @@ function cardWobble(card, opts) {
 }
 
 // big -> 100 % with lens bulge relaxing (expo-out: out 0 / in 90)
+/**
+ * Opener: the card lands from 3x its current scale to 100 % with an Optics Compensation bulge (FOV 60 > 0,
+ * reverse lens on), expo-out ease (out 10 % / in 92 %).
+ * @param {CompItem} comp  Not used (kept for call symmetry).
+ * @param {AVLayer} card   Its current Scale is the landing value.
+ * @param {number} t0      Start in seconds.
+ * @param {number} dur     Duration in seconds (ref: 0.75).
+ * @returns {void}
+ */
 function bulgeLand(comp, card, t0, dur) {
     var sc = card.property("ADBE Transform Group").property("ADBE Scale");
     var b = sc.value;
@@ -52,6 +91,16 @@ function bulgeLand(comp, card, t0, dur) {
 }
 
 // white blur dip through a cut: outF frames up to white+blur, inF frames settling (keep 1:2-ish)
+/**
+ * White blur dip through a cut on an adjustment layer: Camera Lens Blur 0 > 40 > 0 and Exposure 0 > 3.5 > 0,
+ * peaking on tCut, 85 % influence both ways.
+ * @param {CompItem} comp
+ * @param {number} tCut  Cut time in seconds.
+ * @param {Object} [opts]
+ * @param {number} [opts.outF=3]  Frames before the cut.
+ * @param {number} [opts.inF=4]   Frames after the cut.
+ * @returns {AVLayer} The adjustment layer (ADJ_WHITE_DIP).
+ */
 function whiteBlurDip(comp, tCut, opts) {
     var fd = comp.frameDuration, o = _cho(opts, "outF", 3) * fd, i = _cho(opts, "inF", 4) * fd;
     var adj = comp.layers.addSolid([1, 1, 1], "ADJ_WHITE_DIP", comp.width, comp.height, 1, o + i);

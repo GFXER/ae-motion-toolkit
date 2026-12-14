@@ -30,9 +30,28 @@ var CFP_SEQ = [
     {f: 1, s: 100, r: -3, m: 1.00}    // back to original scale
 ];
 
+/**
+ * Option lookup: o[k] when it is defined, else the default.
+ * @param {Object} [o]
+ * @param {string} k
+ * @param {*} d  Default.
+ * @returns {*}
+ */
 function _cfpo(o, k, d) { return (o && o[k] !== undefined) ? o[k] : d; }
+/**
+ * Logs one line to the ExtendScript console, prefixed with the file name.
+ * @param {string} m
+ * @returns {void}
+ */
 function _cfplog(m) { try { $.writeln("[collage_face_pop] " + m); } catch (e) {} }
 
+/**
+ * Adds a mask that shows only the bottom part of the layer, with a slightly slanted top edge (hand-drawn pen
+ * look) and a 4 px feather. Uses the layer bounds at time 0.
+ * @param {AVLayer} L
+ * @param {number} reveal  Visible fraction from the bottom, 0-1.
+ * @returns {void}
+ */
 function _cfpMask(L, reveal) {   // rectangular mask covering the bottom `reveal` fraction of the layer bounds
     var r = L.sourceRectAtTime(0, false);
     var top = r.top + r.height * (1 - reveal), m = L.property("ADBE Mask Parade").addProperty("ADBE Mask Atom");
@@ -43,6 +62,21 @@ function _cfpMask(L, reveal) {   // rectangular mask covering the bottom `reveal
     m.property("ADBE Mask Feather").setValue([4, 4]);
 }
 
+/**
+ * Collage face pop: the frozen face appears on the frozen plate as a stop-motion staircase of short copies
+ * (CFP_SEQ: the mask climbs, scale steps 100 > 120 > 100 % with a -3 deg nudge, B&C punch on each), then the
+ * last copy holds. Adds a slow 100 > 105 % Transform zoom adjustment layer (its keys sit 1 f outside the layer)
+ * and an optional dust overlay in Screen.
+ * @param {CompItem} comp
+ * @param {AVLayer} faceStill  Frozen roto'd face; it is disabled and duplicated per step.
+ * @param {AVLayer} bgStill    Frozen plate; its out point is the default hold end.
+ * @param {number} t0          Plate start in seconds; the first copy comes 2 * step frames later.
+ * @param {Object} [opts]
+ * @param {number} [opts.step=1]    Frame multiplier: 1 for 24/25/30 fps, 2 for 50/60 fps.
+ * @param {number} [opts.holdTo]    Seconds the last copy holds to (default bgStill.outPoint).
+ * @param {string} [opts.dustFile]  Absolute path of a dust image/clip; scaled to cover the comp at 105 %.
+ * @returns {{copies: AVLayer[], zoom: AVLayer, dust: (AVLayer|null)}}
+ */
 function collageFacePop(comp, faceStill, bgStill, t0, opts) {
     var fd = comp.frameDuration, step = _cfpo(opts, "step", 1), k, t = t0 + 2 * step * fd, made = [];
     faceStill.enabled = false;

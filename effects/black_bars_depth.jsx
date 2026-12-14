@@ -16,9 +16,25 @@
 
 if (typeof LBL === "undefined") { var LBL = {CONTROL:1,TEXT:2,ADJ:3,SHAPE:4,LIGHT:5,MATTE:7,VIDEO:8,STILL:9,PRECOMP:10,GUIDE:12,AUDIO:15}; }
 
+/**
+ * Option lookup: o[k] when it is defined, else the default.
+ * @param {Object} [o]
+ * @param {string} k
+ * @param {*} d  Default.
+ * @returns {*}
+ */
 function _bbo(o, k, d) { return (o && o[k] !== undefined) ? o[k] : d; }
 
 // ease helper: works for 1D and multi-D props (2D-layer Scale may want 2 or 3 eases)
+/**
+ * Temporal ease on one key that works for 1D and multi-D properties: tries one ease per dimension, then
+ * retries with 2 or 1 (a 2D layer's Scale may want 2 or 3).
+ * @param {Property} p
+ * @param {number} k        Key index.
+ * @param {number} inInf    Incoming influence %.
+ * @param {number} outInf   Outgoing influence %.
+ * @returns {void}
+ */
 function _bbEase(p, k, inInf, outInf) {
     var v = p.keyValue(k), n = (v instanceof Array) ? v.length : 1;
     for (var tries = 0; tries < 2; tries++) {
@@ -29,18 +45,63 @@ function _bbEase(p, k, inInf, outInf) {
     }
 }
 // expo-out pair of keys: fast start, long settle
+/**
+ * Two keys with an expo-out curve: fast start, long settle (out 33 / in 95 on the second key side).
+ * @param {Property} p
+ * @param {number} t0  Seconds.
+ * @param {number} t1  Seconds.
+ * @param {*} v0
+ * @param {*} v1
+ * @returns {void}
+ */
 function _bbExpo(p, t0, t1, v0, v1) {
     p.setValueAtTime(t0, v0); p.setValueAtTime(t1, v1);
     _bbEase(p, p.nearestKeyIndex(t0), 33, 10);
     _bbEase(p, p.nearestKeyIndex(t1), 95, 33);
 }
 // expo-in (accelerating out)
+/**
+ * Two keys with an expo-in curve: slow start, accelerating into t1 (the exit move).
+ * @param {Property} p
+ * @param {number} t0  Seconds.
+ * @param {number} t1  Seconds.
+ * @param {*} v0
+ * @param {*} v1
+ * @returns {void}
+ */
 function _bbExpoIn(p, t0, t1, v0, v1) {
     p.setValueAtTime(t0, v0); p.setValueAtTime(t1, v1);
     _bbEase(p, p.nearestKeyIndex(t0), 33, 90);
     _bbEase(p, p.nearestKeyIndex(t1), 10, 33);
 }
 
+/**
+ * Black bars with depth: bars close in over the shot while the subject (footage duplicate + luma matte, drop
+ * shadow, small scale push) breaks out over them. Layer names get a running number _n per comp.
+ * @param {CompItem} comp
+ * @param {AVLayer} footageLayer      The shot; stays as the background.
+ * @param {AVLayer|null} matteLayer   Luma matte of the subject (e.g. a 1080x1920 subject matte); scaled to 200 % when
+ *                                    narrower than the comp, parented to the subject copy. null = no matte.
+ * @param {number} tIn                Bars start moving, seconds.
+ * @param {Object} [opts]
+ * @param {string} [opts.mode="jaws"]   "jaws" = black solid + CC Jaws (+ Turbulent Displace); "tile" = Motion Tile
+ *                                      output size on the footage over a black solid.
+ * @param {number} [opts.open=77]       Jaws Completion (or Motion Tile output %) once the bars are in.
+ * @param {number} [opts.inFrames=7]    Frames for the bars to come in (expo-out).
+ * @param {number|null} [opts.outT=null]  Seconds when the bars go out again (expo-in), null = they stay.
+ * @param {number} [opts.outFrames=14]
+ * @param {number} [opts.dir=0]         0 = top/bottom bars, 90 = pillars.
+ * @param {number} [opts.teeth=0]       Jaws Height % (0 = straight edge).
+ * @param {number} [opts.width=10]      Jaws Width.
+ * @param {number} [opts.shape=3]       Jaws Shape menu index (3 = Block; check in AE).
+ * @param {boolean} [opts.rough=true]   Turbulent Displace on the bars (amount 30, size 20, complexity 9).
+ * @param {number} [opts.subjScale=103]  Subject copy scale % at the end of the push.
+ * @param {number} [opts.shadowOpacity=40]  Drop shadow opacity % (written as 0-255).
+ * @param {number} [opts.shadowDist=30]
+ * @param {number} [opts.shadowSoft=80]
+ * @returns {{bg: AVLayer, bars: AVLayer, subject: AVLayer, matte: (AVLayer|null)}}
+ *          Also turns on comp and subject motion blur.
+ */
 function blackBarsDepth(comp, footageLayer, matteLayer, tIn, opts) {
     var fd = comp.frameDuration, W = comp.width, H = comp.height;
     var n = 1;
