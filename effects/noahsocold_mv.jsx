@@ -17,21 +17,95 @@
 
 var NM_LBL = (typeof LBL !== "undefined") ? LBL : {CONTROL:1,TEXT:2,ADJ:3,SHAPE:4,LIGHT:5,MATTE:7,VIDEO:8,STILL:9,PRECOMP:10};
 
+/**
+ * Option lookup: o[k] when it is defined, else the default.
+ * @param {Object} [o]  Options object (may be null/undefined).
+ * @param {string} k    Key.
+ * @param {*} d         Default.
+ * @returns {*}
+ */
 function _nmo(o, k, d) { return (o && o[k] !== undefined) ? o[k] : d; }
+/**
+ * Writes "[noahsocold_mv] msg" to the ExtendScript console; never throws.
+ * @param {string} m  Message.
+ * @returns {void}
+ */
 function _nmlog(m) { try { $.writeln("[noahsocold_mv] " + m); } catch (e) {} }
+/**
+ * Formats a caught error as "message L<line>".
+ * @param {Error} e
+ * @returns {string}
+ */
 function _nmerr(e) { return String(e.message) + " L" + e.line; }
+/**
+ * Pixel scale against the 1920 px wide tutorial.
+ * @param {CompItem} comp
+ * @returns {number} comp.width / 1920.
+ */
 function _nmK(comp) { return comp.width / 1920; }
+/**
+ * Tutorial frames (counted at 30 fps) to seconds, so the duration stays the same at any comp fps.
+ * @param {CompItem} comp  Unused, kept for call symmetry with _nmK.
+ * @param {number} f30     Frames at 30 fps.
+ * @returns {number} Seconds.
+ */
 function _nmF(comp, f30) { return f30 / 30; }   // seconds (same duration at any fps)
+/**
+ * Adds the first effect in the list that this AE can add and returns its parade name (a stable handle:
+ * fetch it again with _nmfx after further adds). Logs when none was added.
+ * @param {AVLayer} L
+ * @param {string[]} names  Match names, tried in order.
+ * @returns {string|null} The effect's name, or null.
+ */
 function _nmadd(L, names) { var fx = L.property("ADBE Effect Parade"), k; for (k = 0; k < names.length; k++) { try { return fx.addProperty(names[k]).name; } catch (e) {} } _nmlog("missing: " + names.join(", ")); return null; }
+/**
+ * Fetches an effect by its parade name.
+ * @param {AVLayer} L
+ * @param {string|null} n  Name from _nmadd.
+ * @returns {PropertyGroup|null} The effect, or null when n is null.
+ */
 function _nmfx(L, n) { return n ? L.property("ADBE Effect Parade").property(n) : null; }
+/**
+ * Sets the first parameter found among ids (names or 1-based indices); failures are logged, not thrown.
+ * @param {PropertyGroup|null} fx  The effect; null = no-op.
+ * @param {Array<string|number>} ids  Names or indices, tried in order.
+ * @param {*} v                       Value.
+ * @returns {boolean} true when a value was set.
+ */
 function _nmset(fx, ids, v) { var k, p; if (!fx) return false; for (k = 0; k < ids.length; k++) { try { p = fx.property(ids[k]); } catch (e) { p = null; } if (p) { try { p.setValue(v); return true; } catch (e2) { _nmlog("set " + ids[k] + ": " + _nmerr(e2)); } } } _nmlog("param not found: " + ids.join("/")); return false; }
+/**
+ * First parameter found among ids (names or 1-based indices).
+ * @param {PropertyGroup|null} fx
+ * @param {Array<string|number>} ids
+ * @returns {Property|null}
+ */
 function _nmprop(fx, ids) { var k, p; if (!fx) return null; for (k = 0; k < ids.length; k++) { try { p = fx.property(ids[k]); } catch (e) { p = null; } if (p) return p; } return null; }
+/**
+ * Gives every key of a 1D property a speed-0 ease (one KeyframeEase per side); failures are ignored.
+ * @param {Property|null} p
+ * @param {number} outInf  Out influence, %.
+ * @param {number} inInf   In influence, %.
+ * @returns {void}
+ */
 function _nmease(p, outInf, inInf) { var k; if (!p) return; for (k = 1; k <= p.numKeys; k++) { try { p.setTemporalEaseAtKey(k, [new KeyframeEase(0, inInf)], [new KeyframeEase(0, outInf)]); } catch (e) {} } }
+/**
+ * Adds Tritone with white highlights, black shadows and the given midtone.
+ * @param {AVLayer} L
+ * @param {number[]} mid  Midtone colour, 0-1.
+ * @returns {PropertyGroup|null} The Tritone effect, or null when it could not be added.
+ */
 function _nmTritone(L, mid) {
     var n = _nmadd(L, ["ADBE Tritone"]), t = _nmfx(L, n);
     if (t) { t.property(1).setValue([1, 1, 1]); t.property(2).setValue(mid); t.property(3).setValue([0, 0, 0]); }
     return t;
 }
+/**
+ * Photocopy grit: Posterize + mono Noise (clipping on).
+ * @param {AVLayer} L
+ * @param {number} levels  Posterize level.
+ * @param {number} grain   Noise amount, %.
+ * @returns {void}
+ */
 function _nmGrit(L, levels, grain) {   // Posterize + mono noise (clipping ON, private study notes) = "ugly" photocopy grit
     var nP = _nmadd(L, ["ADBE Posterize"]), nN = _nmadd(L, ["ADBE Noise"]);
     _nmset(_nmfx(L, nP), [1], levels);
@@ -39,6 +113,19 @@ function _nmGrit(L, levels, grain) {   // Posterize + mono noise (clipping ON, p
 }
 
 // 1) slow-mo break -------------------------------------------------------------------------------------------
+/**
+ * Slow-mo break (the breathing moment after a busy section): Timewarp on the clip (Pixel Motion, speed
+ * 100 -> slow over 20 f at 30 fps, held, back to 100 over 8 f), a liquid puddle (S_WarpPuddle amplitude 0.03,
+ * else Turbulent Displace amount 7 with an evolution expression) and an exposure flash adjustment layer when
+ * it speeds back up (2.2 -> 0 over 6 f).
+ * @param {CompItem} comp
+ * @param {AVLayer} clip  Footage layer (effects are added to it).
+ * @param {number} t0     Start of the slow-down, seconds.
+ * @param {Object} [opts]
+ * @param {number} [opts.holdSec=2]  Time from t0 to the speed-back-up (and the flash), seconds.
+ * @param {number} [opts.slow=5]     Slow speed, %.
+ * @returns {{flash: AVLayer}} The flash adjustment layer (ADJ_FLASH).
+ */
 function slowmoBreak(comp, clip, t0, opts) {
     var dur = _nmo(opts, "holdSec", 2.0);
     var nT = _nmadd(clip, ["ADBE Timewarp"]);
@@ -68,6 +155,24 @@ function slowmoBreak(comp, clip, t0, opts) {
 
 // 2) collage strip -------------------------------------------------------------------------------------------
 // src = video layer. Creates a precomp-free stack of masked chunks; precompose afterwards if you need it nested.
+/**
+ * Collage strip: `cells` duplicates of src side by side, each masked to one rectangle of a horizontal band and
+ * offset 4 f in source time from the one before; every second cell plays reversed. Each cell gets a grey-blue
+ * Tritone, Posterize + grain, and 100 / 104 % scale bumps every 5 f (hold keys). No precomp is made: precompose
+ * the cells and set Time Stretch 140 % yourself for the slower pace (a reminder is logged).
+ * @param {CompItem} comp
+ * @param {AVLayer} src  Video layer.
+ * @param {number} t0    Start, seconds.
+ * @param {Object} [opts]
+ * @param {number} [opts.cells=4]                  Number of cells.
+ * @param {number} [opts.height]                   Band height, px; default 28 % of the comp height.
+ * @param {number} [opts.y]                        Band centre y, px; default comp middle.
+ * @param {number} [opts.dur=1.2]                  Length, seconds.
+ * @param {number[]} [opts.mid=[0.42,0.50,0.60]]   Tritone midtone.
+ * @param {number} [opts.posterize=9]              Posterize level.
+ * @param {number} [opts.grain=4]                  Noise amount, %.
+ * @returns {AVLayer[]} The cell layers (VID_COLLAGE_n).
+ */
 function collageStrip(comp, src, t0, opts) {
     var k = _nmK(comp), fd = comp.frameDuration, n = _nmo(opts, "cells", 4), made = [], i;
     var cw = comp.width / n, ch = _nmo(opts, "height", comp.height * 0.28), cy = _nmo(opts, "y", comp.height * 0.5);
@@ -97,6 +202,21 @@ function collageStrip(comp, src, t0, opts) {
 }
 
 // 3) ticker strip --------------------------------------------------------------------------------------------
+/**
+ * "Commercial strip" ticker: a black band and a left-aligned text line (str repeated) that scrolls linearly
+ * left by half its width between t0 and t1.
+ * @param {CompItem} comp
+ * @param {string} str  Ticker text (repeated with two spaces between).
+ * @param {number} y    Band centre y, px.
+ * @param {number} t0   Start, seconds.
+ * @param {number} t1   End, seconds.
+ * @param {Object} [opts]
+ * @param {number} [opts.h]                  Band height, px; default 70 px at 1080p (scaled). Font size = 0.62 h.
+ * @param {number} [opts.repeat=8]           How many times str is repeated.
+ * @param {string} [opts.font="Arial-Black"] PostScript font name.
+ * @param {number[]} [opts.color=[1,1,1]]    Text colour.
+ * @returns {{band: AVLayer, text: TextLayer}}
+ */
 function tickerStrip(comp, str, y, t0, t1, opts) {
     var k = _nmK(comp), h = _nmo(opts, "h", 70 * k);
     var band = comp.layers.addSolid([0,0,0], "SHP_TICKER_BAND", comp.width, Math.round(h), 1);
@@ -116,6 +236,21 @@ function tickerStrip(comp, str, y, t0, t1, opts) {
 
 // 4) money face ----------------------------------------------------------------------------------------------
 // bill = still of a bank note (pack asset), faceSrc = video layer with a clear face; tFace = source time to freeze.
+/**
+ * Money face: a freeze-frame duplicate of faceSrc above the bill layer, cut to a feathered ellipse, tinted
+ * with a Tritone money tone and set to low opacity so the bill shows through.
+ * @param {CompItem} comp
+ * @param {AVLayer} bill     Still of a bank note (the face goes above it).
+ * @param {AVLayer} faceSrc  Video layer with a clear face.
+ * @param {number} tFace     Source time to freeze, seconds.
+ * @param {Object} [opts]
+ * @param {number[]} [opts.center]                    Ellipse centre, comp px; default comp centre.
+ * @param {number} [opts.rx]                          Ellipse x radius; default 260 px at 1080p.
+ * @param {number} [opts.ry]                          Ellipse y radius; default 330 px at 1080p.
+ * @param {number} [opts.opacity=82]                  Layer opacity, %.
+ * @param {number[]} [opts.money=[0.52,0.60,0.44]]    Tritone midtone.
+ * @returns {AVLayer} The face layer (IMG_MONEYFACE).
+ */
 function moneyFace(comp, bill, faceSrc, tFace, opts) {
     var F = faceSrc.duplicate(); F.name = "IMG_MONEYFACE"; F.label = NM_LBL.STILL; F.moveBefore(bill);
     try { F.timeRemapEnabled = true; var tr = F.property("ADBE Time Remapping"); while (tr.numKeys) tr.removeKey(1); tr.setValue(tFace); } catch (e) { _nmlog("freeze: " + _nmerr(e)); }
@@ -133,6 +268,18 @@ function moneyFace(comp, bill, faceSrc, tFace, opts) {
 }
 
 // 5) CRT card at an angle -----------------------------------------------------------------------------------
+/**
+ * CRT card at an angle: precomposes the layers (all attributes moved), adds a CRT look to the precomp layer
+ * (Crates CRT Factory when it loads, else Venetian Blinds scanlines + Gaussian Blur 1.5 + Glow), makes it 3D
+ * and turns it on Y.
+ * @param {CompItem} comp
+ * @param {Layer[]} layers  Layers to precompose.
+ * @param {Object} [opts]
+ * @param {string} [opts.name="PC_CRT_CARD"]  Precomp name.
+ * @param {number} [opts.yaw=24]              Y orientation, degrees.
+ * @param {number} [opts.scale=115]           X/Y scale, %.
+ * @returns {AVLayer} The precomp layer.
+ */
 function crtCard3D(comp, layers, opts) {
     var idx = [], i;
     for (i = 0; i < layers.length; i++) idx.push(layers[i].index);
@@ -155,6 +302,18 @@ function crtCard3D(comp, layers, opts) {
 }
 
 // 6) ghost overlay ------------------------------------------------------------------------------------------
+/**
+ * Ghost overlay: a duplicate of the clip above it with its effects removed, then B&W (Hue/Saturation -100),
+ * Brightness & Contrast, Posterize + grain and a strong Unsharp Mask, scaled up and at low opacity.
+ * @param {CompItem} comp  Unused (kept for the common signature).
+ * @param {AVLayer} clip
+ * @param {Object} [opts]
+ * @param {number} [opts.posterize=7]  Posterize level.
+ * @param {number} [opts.grain=5]      Noise amount, %.
+ * @param {number} [opts.scale=108]    Scale, %.
+ * @param {number} [opts.opacity=35]   Opacity, %.
+ * @returns {AVLayer} The ghost layer (FX_GHOST_<clip name>).
+ */
 function ghostOverlay(comp, clip, opts) {
     var G = clip.duplicate(); G.name = "FX_GHOST_" + clip.name; G.label = NM_LBL.LIGHT; G.moveBefore(clip);
     var fx = G.property("ADBE Effect Parade"); while (fx.numProperties) fx.property(1).remove();
@@ -171,6 +330,16 @@ function ghostOverlay(comp, clip, opts) {
 }
 
 // 7) psychedelic displacement --------------------------------------------------------------------------------
+/**
+ * Very subtle Displacement Map on a layer, driven by a psychedelic / noise clip. The map layer is hidden and
+ * renamed MATTE_PSY_MAP; map behaviour Stretch Map to Fit (index unverified), Wrap Pixels Around on.
+ * @param {CompItem} comp
+ * @param {AVLayer} layer     Layer to displace.
+ * @param {AVLayer} mapLayer  Map clip in the same comp.
+ * @param {Object} [opts]
+ * @param {number} [opts.amount=12]  Max horizontal and vertical displacement, px at 1080p (scaled).
+ * @returns {PropertyGroup|null} The Displacement Map effect.
+ */
 function psyDisplace(comp, layer, mapLayer, opts) {
     mapLayer.enabled = false; mapLayer.name = "MATTE_PSY_MAP"; mapLayer.label = NM_LBL.MATTE;
     var n = _nmadd(layer, ["ADBE Displacement Map"]), d = _nmfx(layer, n);

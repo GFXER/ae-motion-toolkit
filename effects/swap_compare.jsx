@@ -31,6 +31,44 @@
 //   float          idle float px (default 8)
 // Returns {cols:[{ctrl, car, carAfter, chips:[L,L], chipComps, labels, hex, header, sub}], tEnd}
 
+/**
+ * Product colour / decal swap compare on a white void: one or more car columns, each with two rounded colour
+ * chips (BODY / DEKAL) and labels under it, an optional header + sub, and an optional reveal to the after
+ * image. Per column, mode "swap" trades the chips on an arc (1:2 curve, labels cross-fade to the new hex at
+ * mid-flight); mode "roll" rolls each chip slot-machine style through two in-between colours to the after
+ * colour. All column layers hang on a CTRL_COLn null with an idle float. Image paths are imported once (into
+ * the 30_ASSETS folder); chip precomps go into 20_MODULES. Works with or without a 3D camera.
+ * Colours are "#RRGGBB" or [r, g, b] 0-1.
+ * @param {CompItem} comp
+ * @param {Object} opts
+ * @param {Object[]} opts.columns  Per column: {x, img, imgAfter, body, decal, after: {body, decal},
+ *                       mode: "swap"|"roll", t (move start, default 1.0), tDecal (roll: decal start, default
+ *                       t + 0.6), tReveal (default t + accel for swap, tDecal + accel for roll), reveal: "wipe"|"flip" (default wipe for swap,
+ *                       flip for roll), header, sub, subAfter (sub text after the reveal, accent colour, with a
+ *                       growing underline), headerSize (112), subSize (58), tIn (intro start, default 0.1),
+ *                       carW, flipX, flipXAfter (mirror the car images)}. img/imgAfter are file paths or
+ *                       FootageItems; a missing file throws. No imgAfter = no reveal.
+ * @param {number} [opts.y]              Car centre y; default 0.42 x comp height.
+ * @param {number} [opts.z=0]            Column z.
+ * @param {number} [opts.carW]           Car width, px; default 0.40 x comp width.
+ * @param {number} [opts.chip=250]       Chip size, px.
+ * @param {number} [opts.chipGap=70]     Gap between the chips, px.
+ * @param {number} [opts.chipDY=470]     Car centre to chip centre, px.
+ * @param {number} [opts.radius=56]      Chip roundness, px.
+ * @param {number} [opts.rim=10]         White chip rim, px.
+ * @param {string[]} [opts.labels=["BODY","DEKAL"]]  Slot labels.
+ * @param {boolean} [opts.showHex=true]  Show the hex value under each label.
+ * @param {number} [opts.accel=0.18]     Accelerate part of a move, seconds; the whole move is 3 x accel (1:2).
+ * @param {number} [opts.arc=120]        Swap arc height, px.
+ * @param {number[]} [opts.accent]       Accent colour; default #E20A12.
+ * @param {number[]} [opts.ink]          Header colour; default near black.
+ * @param {number[]} [opts.grey]         Label / sub colour.
+ * @param {Object} [opts.fonts]          {black: "Inter-Black", bold: "Inter-Bold", semi: "Inter-SemiBold"}.
+ * @param {number} [opts.headerY=-560]   Header y offset from the car centre, px.
+ * @param {number} [opts.float=8]        Idle float amplitude, px.
+ * @returns {{cols: Object[], tEnd: number}} Per column {ctrl, car, carAfter, chips: [AVLayer, AVLayer],
+ *          chipComps, labels, hex, header, sub}; tEnd = when the last move or reveal ends, seconds.
+ */
 function swapCompare(comp, opts) {
   var o = opts || {};
   function d(k, v) { return (o[k] === undefined || o[k] === null) ? v : o[k]; }

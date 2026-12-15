@@ -15,8 +15,15 @@
 - JSDoc headers for the first twelve top-level files in `effects/` (`a_ink_halo.jsx` to `effect_ideas_p7.jsx`, 82
   functions, helpers included): options with defaults, units (seconds, frames, comp px), what each returns, which
   plugin is tried first and what the stock fallback leaves unset. The other eleven files come next.
+- JSDoc headers for the other eleven top-level files in `effects/` (`expensive_finish.jsx` to `visualizer_3d.jsx`,
+  91 functions), so every function in `effects/` now has one. The big ones, `swapCompare()` and `eyeFlicker()`,
+  list each column / frame field. Menu indices that were never checked in AE are marked as unverified.
 
 ### Fixed
+
+- `_v3lcd()` in `effects/visualizer_3d.jsx` set the grid colour as Grid parameter 8. That index is Feather > Width,
+  because Feather is a group, so the call threw and the grey line colour was never applied (the grid stayed white).
+  The colour is now looked up by name, in its own try block.
 
 - `bulgeLand()` in `effects/b_card_hook.jsx` eased Scale with a single ease value. Scale needs one per dimension
   (three once `cardWobble()` has made the card 3D), so AE would have stopped on the first key. `_chEase()` now

@@ -9,8 +9,30 @@
 
 if (typeof LBL === "undefined") { var LBL = {CONTROL:1,TEXT:2,ADJ:3,SHAPE:4,LIGHT:5,MATTE:7,VIDEO:8,STILL:9,PRECOMP:10,GUIDE:12,AUDIO:15}; }
 
+/**
+ * Option lookup: o[k] when it is defined, else the default.
+ * @param {Object} [o]  Options object (may be null/undefined).
+ * @param {string} k    Key.
+ * @param {*} d         Default.
+ * @returns {*}
+ */
 function _efo(o, k, d) { return (o && o[k] !== undefined) ? o[k] : d; }
 
+/**
+ * "Expensive" finish micro-stack on one full-comp adjustment layer: glow -> Brightness & Contrast (stands in for
+ * the S-curve, Curves is not scriptable) -> Sharpen [-> mono Noise]. Place it under the grade layer.
+ * Glow is S_Glow (only its mix is set, tune the rest in the UI); without Sapphire it falls back to stock Glow
+ * (threshold 86 %, radius 90, intensity 0.12) and logs why.
+ * @param {CompItem} comp
+ * @param {Object} [opts]
+ * @param {number} [opts.contrast=10]  Brightness & Contrast "Contrast".
+ * @param {number} [opts.sharpen=13]   Sharpen amount.
+ * @param {number} [opts.grain=0]      Noise amount in % (mono, clipping on); 0 = no Noise effect (use 0 when the
+ *                                     grade already has grain).
+ * @param {number} [opts.glowMix=15]   S_Glow strength in %; written as "Mix with Orig" = 1 - glowMix/100.
+ *                                     Ignored on the stock Glow fallback.
+ * @returns {AVLayer} The adjustment layer (ADJ_FINISH).
+ */
 function expensiveFinish(comp, opts) {
     var adj = comp.layers.addSolid([1, 1, 1], "ADJ_FINISH", comp.width, comp.height, comp.pixelAspect, comp.duration);
     adj.adjustmentLayer = true; adj.label = LBL.ADJ;

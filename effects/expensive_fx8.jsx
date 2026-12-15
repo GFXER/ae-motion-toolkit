@@ -14,15 +14,48 @@
 // Rules: add all effects first, THEN fetch props. NOTE: written 2026-10-20, NOT yet run in AE.
 
 if (typeof LBL === "undefined") { var LBL = {CONTROL:1,TEXT:2,ADJ:3,SHAPE:4,LIGHT:5,MATTE:7,VIDEO:8,STILL:9,PRECOMP:10,GUIDE:12,AUDIO:15}; }
+/**
+ * Option lookup: o[k] when it is defined, else the default.
+ * @param {Object} [o]  Options object (may be null/undefined).
+ * @param {string} k    Key.
+ * @param {*} d         Default.
+ * @returns {*}
+ */
 function _x8o(o, k, d) { return (o && o[k] !== undefined) ? o[k] : d; }
+/**
+ * Writes "[expensive_fx8] msg" to the ExtendScript console; never throws.
+ * @param {string} m  Message.
+ * @returns {void}
+ */
 function _x8log(m) { try { $.writeln("[expensive_fx8] " + m); } catch (e) {} }
+/**
+ * Sets an effect parameter by name or match name; a failure is logged, not thrown.
+ * @param {PropertyGroup} fxProp  The effect.
+ * @param {string} name           Parameter display name or match name.
+ * @param {*} v                   Value.
+ * @returns {boolean} true when the value was set.
+ */
 function _x8set(fxProp, name, v) { try { fxProp.property(name).setValue(v); return true; } catch (e) { _x8log("set " + name + ": " + String(e.message) + " L" + e.line); return false; } }
+/**
+ * Gives key k the same temporal ease (speed 0, given influence) on both sides, with one KeyframeEase per
+ * dimension (spatial properties get one).
+ * @param {Property} prop  Keyed property.
+ * @param {number} k       Key index (1-based).
+ * @param {number} inf     Influence in % (0.1-100).
+ * @returns {void}
+ */
 function _x8ease(prop, k, inf) { // KeyframeEase array sized to the property's dimensions (spatial = 1)
     var v = prop.keyValue(k), n = 1, a = [], j;
     if (v instanceof Array && prop.propertyValueType !== PropertyValueType.TwoD_SPATIAL && prop.propertyValueType !== PropertyValueType.ThreeD_SPATIAL) n = v.length;
     for (j = 0; j < n; j++) a.push(new KeyframeEase(0, inf));
     prop.setTemporalEaseAtKey(k, a, a);
 }
+/**
+ * Adds the first effect in the list that this AE can add.
+ * @param {PropertyGroup} parade  The layer's "ADBE Effect Parade".
+ * @param {string[]} names        Match names, tried in order.
+ * @returns {number} Index of the added effect in the parade, or 0 when none could be added.
+ */
 function _x8tryAdd(parade, names) { // returns the added effect's index or 0
     for (var n = 0; n < names.length; n++) {
         try { parade.addProperty(names[n]); return parade.numProperties; } catch (e) {}
@@ -31,6 +64,19 @@ function _x8tryAdd(parade, names) { // returns the added effect's index or 0
 }
 
 // 1) S_Rays on a text/logo layer (rays follow the layer, take its colour)
+/**
+ * Light rays from a text or logo layer. With Sapphire: S_Rays on the layer itself (the rays take its colour
+ * and follow it). Without: the layer is duplicated below as FX_<name>_BURST and CC Light Burst 2.5 goes on
+ * that copy, so the original stays crisp.
+ * @param {AVLayer|TextLayer} layer
+ * @param {Object} [opts]
+ * @param {number} [opts.length=1.0]       S_Rays "Rays Length".
+ * @param {number} [opts.bright=1.9]       S_Rays "Rays Brightness".
+ * @param {number[]} [opts.center]         S_Rays "Center XY" in px; default the comp centre.
+ * @param {number} [opts.burstLen=120]     CC Light Burst "Ray Length" (fallback only).
+ * @param {number} [opts.burstInt=60]      CC Light Burst "Intensity" (fallback only).
+ * @returns {AVLayer} The layer that carries the rays: the input layer with S_Rays, else the duplicate.
+ */
 function raysText(layer, opts) {
     var fx = layer.property("ADBE Effect Parade");
     var idx = _x8tryAdd(fx, ["S_Rays"]);
@@ -51,6 +97,14 @@ function raysText(layer, opts) {
 }
 
 // 2) Solid + Fill (colour stays editable / animatable)
+/**
+ * Full-comp solid at the bottom of the stack, coloured by a Fill effect so the colour stays editable and
+ * animatable in the Effect Controls.
+ * @param {CompItem} comp
+ * @param {number[]} [rgb=[1,1,1]]        Fill colour, 0-1.
+ * @param {string} [name="SHP_BG_FILL"]   Layer name.
+ * @returns {AVLayer} The solid.
+ */
 function fillSolid(comp, rgb, name) {
     var s = comp.layers.addSolid([0.5, 0.5, 0.5], name || "SHP_BG_FILL", comp.width, comp.height, comp.pixelAspect, comp.duration);
     s.moveToEnd(); s.label = LBL.SHAPE;
@@ -60,6 +114,14 @@ function fillSolid(comp, rgb, name) {
 }
 
 // 3) 4-Color Gradient (default = Instagram logo colours). Points spread over the layer's bounds.
+/**
+ * 4-Color Gradient on a layer, points spread over the layer's own bounds at the current comp time:
+ * bottom left, bottom right, top right, top left.
+ * @param {AVLayer|TextLayer} layer
+ * @param {number[][]} [colors]  Four 0-1 colours in that point order; default the yellow / orange / pink /
+ *                               purple social-logo gradient.
+ * @returns {PropertyGroup} The 4-Color Gradient effect.
+ */
 function fourColorGradient(layer, colors) {
     var cols = colors || [[1, 0.83, 0.2], [0.98, 0.33, 0.2], [0.87, 0.16, 0.48], [0.51, 0.2, 0.71]];
     var fx = layer.property("ADBE Effect Parade"); fx.addProperty("ADBE 4ColorGradient");
@@ -73,6 +135,17 @@ function fourColorGradient(layer, colors) {
 }
 
 // 4) Deep Glow with banding guard (grain after the glow). Falls back to S_Glow, then stock Glow.
+/**
+ * Glow with a banding guard: S_Glow (or stock Glow as fallback), then mono Noise after it so the soft falloff
+ * doesn't band in the H.264 render.
+ * @param {AVLayer|TextLayer} layer
+ * @param {Object} [opts]
+ * @param {number} [opts.grain=1.5]     Noise amount in % (mono, clipping on); 0 = no Noise.
+ * @param {number} [opts.exposure=0.6]  S_Glow "Exposure".
+ * @param {number} [opts.radius=300]    S_Glow "Radius". Stock Glow gets fixed values instead
+ *                                      (threshold 80 %, radius 60, intensity 0.4).
+ * @returns {AVLayer|TextLayer} The same layer.
+ */
 function deepGlowSafe(layer, opts) {
     var fx = layer.property("ADBE Effect Parade");
     var idx = _x8tryAdd(fx, ["S_Glow", "ADBE Glo2"]);
@@ -88,6 +161,22 @@ function deepGlowSafe(layer, opts) {
 }
 
 // 5) Ring pulse: stroke ellipse, scale 0 -> 100, opacity 100 -> 0; a second bigger/thicker ring a few frames later
+/**
+ * Ring pulse: stroked ellipse shape layers that scale 0 -> 100 % and fade 100 -> 0 with an expo-out feel.
+ * Each later ring starts `offset` frames after the one before and is 15 % bigger with a 60 % thicker stroke.
+ * Motion blur on; each layer is trimmed to its own pulse.
+ * @param {CompItem} comp
+ * @param {number[]} pos  Centre in comp px.
+ * @param {number} t      Start of the first ring, seconds.
+ * @param {Object} [opts]
+ * @param {number} [opts.rings=2]          Number of rings.
+ * @param {number} [opts.offset=4]         Delay between rings, frames.
+ * @param {number} [opts.dur=0.6]          Pulse length, seconds.
+ * @param {number} [opts.radius=400]       First ring radius, px.
+ * @param {number} [opts.stroke=20]        First ring stroke width, px.
+ * @param {number[]} [opts.color=[1,1,1]]  Stroke colour, 0-1.
+ * @returns {ShapeLayer[]} The ring layers (SHP_RING_1, SHP_RING_2, ...).
+ */
 function ringPulse(comp, pos, t, opts) {
     var rings = _x8o(opts, "rings", 2), off = _x8o(opts, "offset", 4) / comp.frameRate, dur = _x8o(opts, "dur", 0.6);
     var rad = _x8o(opts, "radius", 400), stw = _x8o(opts, "stroke", 20), col = _x8o(opts, "color", [1, 1, 1]);
@@ -116,6 +205,18 @@ function ringPulse(comp, pos, t, opts) {
 }
 
 // 6) Grid overlay = LED / digital screen texture
+/**
+ * LED / digital-screen texture: full-comp black solid with Grid (black lines, cell size from the corner point)
+ * and a small Gaussian Blur, blended over the picture.
+ * @param {CompItem} comp
+ * @param {Object} [opts]
+ * @param {number} [opts.cell=18]                     Cell size, px.
+ * @param {number} [opts.border=5]                    Grid line width, px.
+ * @param {number} [opts.blur=3]                      Gaussian blurriness.
+ * @param {BlendingMode} [opts.mode=BlendingMode.OVERLAY]
+ * @param {number} [opts.opacity=25]                  Layer opacity, %.
+ * @returns {AVLayer} The grid solid (FX_GRID).
+ */
 function gridOverlay(comp, opts) {
     var s = comp.layers.addSolid([0, 0, 0], "FX_GRID", comp.width, comp.height, comp.pixelAspect, comp.duration);
     s.label = LBL.LIGHT;
@@ -134,6 +235,18 @@ function gridOverlay(comp, opts) {
 }
 
 // 7) Bounce (Bouncer stand-in): inertial bounce after the last key of scale/position/rotation
+/**
+ * Inertial bounce after the last passed key (a Bouncer stand-in): an expression adds a damped sine driven
+ * by the property's velocity just before that key. Needs at least one key; before the first key the value
+ * is unchanged.
+ * @param {AVLayer} layer
+ * @param {string} [which="scale"]  "scale", "position" or "rotation" (Z).
+ * @param {Object} [opts]
+ * @param {number} [opts.amp=0.06]    Amplitude factor on the incoming velocity.
+ * @param {number} [opts.freq=3.2]    Oscillations per second.
+ * @param {number} [opts.decay=7]     Exponential decay per second.
+ * @returns {Property} The property that got the expression.
+ */
 function addBounce(layer, which, opts) {
     var map = {scale: "ADBE Scale", position: "ADBE Position", rotation: "ADBE Rotate Z"};
     var p = layer.property("ADBE Transform Group").property(map[which || "scale"]);
@@ -147,6 +260,21 @@ function addBounce(layer, which, opts) {
 }
 
 // 8) Number counter (his preset's expression; sep "." for Turkish)
+/**
+ * Count-up number: adds a Slider Control (keyed from -> to, 33 % out / 90 % in) and a Source Text expression
+ * that prints the rounded slider value with thousands separators.
+ * @param {TextLayer} textLayer
+ * @param {number} from  Start value.
+ * @param {number} to    End value.
+ * @param {number} t0    Start time, seconds.
+ * @param {number} t1    End time, seconds.
+ * @param {Object} [opts]
+ * @param {string} [opts.prefix=""]
+ * @param {string} [opts.suffix=""]
+ * @param {string} [opts.sep=","]   Thousands separator ("." for most European formats). Inserted into the
+ *                                  expression as a string literal, so avoid quotes and backslashes.
+ * @returns {PropertyGroup} The Slider Control effect.
+ */
 function numberCounter(textLayer, from, to, t0, t1, opts) {
     var fx = textLayer.property("ADBE Effect Parade"); fx.addProperty("ADBE Slider Control");
     var sl = fx.property(fx.numProperties); sl.name = "Slider Control";

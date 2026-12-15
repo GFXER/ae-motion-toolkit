@@ -14,16 +14,56 @@
 
 if (typeof LBL === "undefined") { var LBL = {CONTROL:1,TEXT:2,ADJ:3,SHAPE:4,LIGHT:5,MATTE:7,VIDEO:8,STILL:9,PRECOMP:10,GUIDE:12,AUDIO:15}; }
 
+/**
+ * Option lookup: o[k] when it is defined, else the default.
+ * @param {Object} [o]  Options object (may be null/undefined).
+ * @param {string} k    Key.
+ * @param {*} d         Default.
+ * @returns {*}
+ */
 function _njo(o, k, d) { return (o && o[k] !== undefined) ? o[k] : d; }
+/**
+ * Writes "[naughtyyjuan_workflow] msg" to the ExtendScript console; never throws.
+ * @param {string} m  Message.
+ * @returns {void}
+ */
 function _njLog(m) { try { $.writeln("[naughtyyjuan_workflow] " + m); } catch (e) {} }
+/**
+ * Adds the first effect in the list that this AE can add.
+ * @param {AVLayer} layer
+ * @param {string[]} names  Match names, tried in order.
+ * @returns {number} Index of the added effect in the layer's parade, or 0 when none could be added.
+ */
 function _njAdd(layer, names) {
     var p = layer.property("ADBE Effect Parade");
     for (var n = 0; n < names.length; n++) { try { p.addProperty(names[n]); return p.numProperties; } catch (e) {} }
     return 0;
 }
+/**
+ * Sets an effect parameter by display name; a failure is logged, not thrown.
+ * @param {PropertyGroup} eff  The effect.
+ * @param {string} name        Parameter display name.
+ * @param {*} v                Value.
+ * @returns {void}
+ */
 function _njSetByName(eff, name, v) { try { eff.property(name).setValue(v); } catch (e) { _njLog(name + ": " + String(e.message)); } }
 
 // ---- cubic-bezier -> AE ease (1D or multi-dim non-spatial; spatial props use one ease) ----
+/**
+ * Applies a CSS-style cubic-bezier (x1, y1, x2, y2), as read from the Flow plugin, to the segment between two
+ * keys: both keys become Bezier, the out-ease of k1 and the in-ease of k2 get speed and influence from the
+ * curve (influence = x1 and 1 - x2, clamped to 0.1-100 %). Multi-dimensional non-spatial properties get one
+ * ease per dimension; spatial ones get one ease from the travelled distance. Other key sides are kept.
+ * See docs/bezier_ease.md for the conversion.
+ * @param {Property} prop  Property with at least two keys.
+ * @param {number} k1      First key index.
+ * @param {number} k2      Second key index.
+ * @param {number} x1      Curve control point 1, x (0-1).
+ * @param {number} y1      Curve control point 1, y.
+ * @param {number} x2      Curve control point 2, x (0-1).
+ * @param {number} y2      Curve control point 2, y.
+ * @returns {void}
+ */
 function bezierEase(prop, k1, k2, x1, y1, x2, y2) {
     var t1 = prop.keyTime(k1), t2 = prop.keyTime(k2);
     var v1 = prop.keyValue(k1), v2 = prop.keyValue(k2), dt = t2 - t1;
@@ -51,6 +91,18 @@ function bezierEase(prop, k1, k2, x1, y1, x2, y2) {
 }
 
 // ---- speed ramp ----
+/**
+ * Speed ramp through time remapping: removes all remap keys, keys srcA at tIn and srcB at tOut, eases that
+ * segment with the bezier curve (fast -> slow-mo -> fast with the default) and turns on Pixel Motion frame
+ * blending for the layer and the comp.
+ * @param {AVLayer} layer   Footage layer (time remapping is enabled).
+ * @param {number} tIn      Comp time of the first key, seconds.
+ * @param {number} tOut     Comp time of the second key, seconds.
+ * @param {number} srcA     Source time at tIn, seconds.
+ * @param {number} srcB     Source time at tOut, seconds.
+ * @param {number[]} [curve=[0.14, 0.57, 0.88, 0.19]]  Cubic-bezier [x1, y1, x2, y2].
+ * @returns {Property} The Time Remap property.
+ */
 function speedRamp(layer, tIn, tOut, srcA, srcB, curve) {
     var c = curve || [0.14, 0.57, 0.88, 0.19];
     layer.timeRemapEnabled = true;
@@ -64,6 +116,15 @@ function speedRamp(layer, tIn, tOut, srcA, srcB, curve) {
 }
 
 // ---- white slide flash ----
+/**
+ * White slide flash: a full-frame white solid that is fully on for 1 frame, half off screen on frame 2 and,
+ * when frames > 2, 80 % off on frame 3 (hold keys, no motion blur).
+ * @param {CompItem} comp
+ * @param {number} t                Start time, seconds.
+ * @param {number} [frames=2]       Layer length, frames.
+ * @param {string} [dir="right"]    "left" slides out to the left, anything else to the right.
+ * @returns {AVLayer} The solid (FX_WHITE_SLIDE).
+ */
 function whiteSlideFlash(comp, t, frames, dir) {
     var fd = comp.frameDuration, n = frames || 2, sgn = (dir === "left") ? -1 : 1;
     var s = comp.layers.addSolid([1, 1, 1], "FX_WHITE_SLIDE", comp.width, comp.height, 1, n * fd);
@@ -78,6 +139,21 @@ function whiteSlideFlash(comp, t, frames, dir) {
 }
 
 // ---- lyric text shadow + glow ----
+/**
+ * Lyric text finish: Drop Shadow (opacity 36 %, direction 139 deg, softness 32, distance 6) plus a glow
+ * (S_Glow, else stock Glow with radius 60 / intensity 0.6). By default the shadow distance animates
+ * 0 -> 3 x dist -> dist as the line lands.
+ * @param {TextLayer} textLayer
+ * @param {Object} [opts]
+ * @param {number} [opts.opacity=36]           Shadow opacity, % (written as 0-255).
+ * @param {number} [opts.dir=139]              Shadow direction, degrees.
+ * @param {number} [opts.soft=32]              Shadow softness.
+ * @param {number} [opts.dist=6]               Final shadow distance, px.
+ * @param {boolean} [opts.animateOffset=true]  Animate the distance; false = static dist.
+ * @param {number} [opts.t0=textLayer.inPoint] Start of the distance animation, seconds.
+ * @param {number} [opts.offsetF=10]           Frames to the 3 x dist peak (the settle takes as long again).
+ * @returns {TextLayer} The same layer.
+ */
 function lyricShadowGlow(textLayer, opts) {
     var iDS = _njAdd(textLayer, ["ADBE Drop Shadow"]);
     var iDG = _njAdd(textLayer, ["S_Glow", "ADBE Glo2"]);
@@ -96,6 +172,17 @@ function lyricShadowGlow(textLayer, opts) {
 }
 
 // ---- gritty grain + threshold ----
+/**
+ * Gritty grain + soft threshold on a layer: S_Grain (intensity 1.7, size 0.7; fallback stock Noise, mono,
+ * clipping on) then S_Threshold (threshold, softness, blur mask 12). Without S_Threshold, stock Threshold at
+ * level 150 is added instead, which is much harsher.
+ * @param {AVLayer} layer
+ * @param {Object} [opts]
+ * @param {number} [opts.noise=4]            Noise amount, % (stock fallback only).
+ * @param {number} [opts.threshold=0.59]     S_Threshold "Threshold".
+ * @param {number} [opts.softness=0.623]     S_Threshold "Softness".
+ * @returns {AVLayer} The same layer.
+ */
 function grittyThreshold(layer, opts) {
     var iG = _njAdd(layer, ["S_Grain", "ADBE Noise"]);
     var iT = _njAdd(layer, ["S_Threshold"]);
@@ -116,6 +203,15 @@ function grittyThreshold(layer, opts) {
 }
 
 // ---- vignette ----
+/**
+ * Full-comp adjustment layer with S_Vignette (radius, rel height, edge softness 1.07, smooth curve 0.4).
+ * Without Sapphire the layer stays empty and a hint is logged.
+ * @param {CompItem} comp
+ * @param {Object} [opts]
+ * @param {number} [opts.radius=1.43]    S_Vignette "Radius".
+ * @param {number} [opts.relHeight=0.75] S_Vignette "Rel Height".
+ * @returns {AVLayer} The adjustment layer (ADJ_VIGNETTE).
+ */
 function immersionVignette(comp, opts) {
     var a = comp.layers.addSolid([1, 1, 1], "ADJ_VIGNETTE", comp.width, comp.height, 1, comp.duration);
     a.adjustmentLayer = true; a.label = LBL.ADJ;
@@ -133,6 +229,28 @@ function immersionVignette(comp, opts) {
 }
 
 // ---- Apple-style card ----
+/**
+ * Rounded card with a centred text line, built in its own precomp (PC_APPLECARD_<text>): rounded rect with a
+ * Gradient Ramp (light top, dark bottom) and Drop Shadow, the text parented to the card, card rotation keyed
+ * rotFrom -> 0 with curve (0.25, 0.59, 0.81, 0.15). The precomp layer in comp gets CC Light Sweep (centre
+ * swept across in 30 f) and a glow.
+ * @param {CompItem} comp
+ * @param {string} text  Card text (also used in the precomp name, non-alphanumerics removed).
+ * @param {Object} [opts]
+ * @param {number} [opts.w]                          Card width, px; default 62 % of the comp width.
+ * @param {number} [opts.h]                          Card height, px; default 24 % of the comp width.
+ * @param {number} [opts.round]                      Corner roundness, px; default 0.35 x h.
+ * @param {number[]} [opts.color=[0.16,0.55,0.95]]   Card fill (under the ramp).
+ * @param {number[]} [opts.top=[0.35,0.72,1]]        Ramp start colour (top edge).
+ * @param {number[]} [opts.bottom=[0.05,0.36,0.8]]   Ramp end colour (bottom edge).
+ * @param {number} [opts.size]                       Font size; default 0.42 x h.
+ * @param {string} [opts.font="Poppins-Bold"]        PostScript font name; ignored when missing.
+ * @param {number} [opts.t0=0]                       Start of the rotation and the sweep, seconds.
+ * @param {number} [opts.rotFrom=-12]                Start rotation, degrees.
+ * @param {number} [opts.rotF=24]                    Rotation length, frames.
+ * @param {number[]} [opts.pos]                      Precomp layer position; default comp centre.
+ * @returns {AVLayer} The precomp layer (PC_APPLECARD).
+ */
 function appleCard(comp, text, opts) {
     var W = _njo(opts, "w", Math.round(comp.width * 0.62)), H = _njo(opts, "h", Math.round(comp.width * 0.24));
     var pc = app.project.items.addComp("PC_APPLECARD_" + text.replace(/[^A-Za-z0-9]/g, ""), Math.round(W * 1.3), Math.round(H * 1.6), 1, comp.duration, comp.frameRate);
@@ -179,6 +297,20 @@ function appleCard(comp, text, opts) {
 }
 
 // ---- invert reveal with mask expansion ----
+/**
+ * Invert reveal: adjustment layer with Invert and a feathered circle mask whose expansion grows from -r
+ * (hidden) to the frame diagonal over `frames`, eased with curve (0.32, 0.05, 0.35, 0.97).
+ * @param {CompItem} comp
+ * @param {number} t             Start time, seconds.
+ * @param {number} [frames=12]   Growth length, frames.
+ * @param {Object} [opts]
+ * @param {number} [opts.hold]       Layer length, frames; default 3 x frames.
+ * @param {number} [opts.cx]         Circle centre x, px; default comp centre.
+ * @param {number} [opts.cy]         Circle centre y, px; default comp centre.
+ * @param {number} [opts.r]          Circle radius, px; default 8 % of the comp width.
+ * @param {number} [opts.feather=40] Mask feather, px.
+ * @returns {AVLayer} The adjustment layer (ADJ_INVERT).
+ */
 function invertMaskReveal(comp, t, frames, opts) {
     var fd = comp.frameDuration, n = frames || 12;
     var a = comp.layers.addSolid([1, 1, 1], "ADJ_INVERT", comp.width, comp.height, 1, comp.duration);

@@ -65,6 +65,33 @@ if (!STU.ok) {
 }
 // ---- end STU helpers ----
 
+/**
+ * "Flash box" for showing examples while talking: over a dark starfield the presenter shrinks (expo-out, shrinkF
+ * frames) from full frame into a rounded window on the right; the left window plays a B-roll slideshow that
+ * hard-cuts every cutF frames with a short exposure flash on each swap. Both windows have a soft drop shadow
+ * and motion blur. Builds two precomps (PC_FLASHBOX_PRESENTER, PC_FLASHBOX_BROLL, the B-roll cuts nested once
+ * more so one rounded matte covers them). The presenter window is cover-fit and cropped around faceY so the
+ * whole face stays in frame.
+ * @param {CompItem} comp
+ * @param {FootageItem} presenterItem  Presenter footage.
+ * @param {number} presenterOff        Source offset into the presenter clip, seconds (ping-pong looped).
+ * @param {FootageItem[]} broll        B-roll items, used in turn (looped, each with a different offset).
+ * @param {number} t0                  Start, seconds.
+ * @param {number} t1                  End, seconds.
+ * @param {Object} [o]
+ * @param {number} [o.winW=0.46]     Window width as a fraction of the comp width.
+ * @param {number} [o.aspect=1.25]   Window height / width (1.25 = 4:5).
+ * @param {number} [o.gap=0.04]      Gap between windows, fraction of the comp width.
+ * @param {number} [o.y=0.45]        Window centre y, fraction of the comp height.
+ * @param {number} [o.round=34]      Corner roundness, px at 1080 wide (scaled).
+ * @param {number} [o.shrinkF=14]    Presenter shrink length, frames; the B-roll window starts halfway through it.
+ * @param {number} [o.cutF=8]        B-roll shot length, frames.
+ * @param {number} [o.flashF=1]      Flash length at each swap, frames.
+ * @param {number} [o.flashExp=2.2]  Flash exposure, stops (Exposure param 22, Bypass Linear Light Conversion, is
+ *                                   switched on).
+ * @param {number} [o.faceY=0.38]    Vertical crop point in the presenter window, 0 = top, 1 = bottom.
+ * @returns {{presenter: AVLayer, broll: AVLayer, bg: AVLayer}}
+ */
 function studyFlashBox(comp, presenterItem, presenterOff, broll, t0, t1, o) {
   var fd = comp.frameDuration, W = comp.width, H = comp.height, sc = W / 1080;
   var ww = Math.round(STU.o(o, "winW", 0.46) * W), wh = Math.round(ww * STU.o(o, "aspect", 1.25)), gap = STU.o(o, "gap", 0.04) * W;

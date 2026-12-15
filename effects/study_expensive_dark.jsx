@@ -64,6 +64,26 @@ if (!STU.ok) {
 }
 // ---- end STU helpers ----
 
+/**
+ * "Expensive dark" grade: compressed highlights without crushed blacks. Adjustment layer over the whole comp
+ * (trim it yourself): Shadow/Highlight (auto off) -> Exposure -> Levels (output white / black, gamma) ->
+ * Vibrance -> warm Photo Filter. When Shadow/Highlight can't be added, the Levels step does the highlight
+ * compression alone (logged). Target stats: 99th luma percentile about 135-170, under 5 % of pixels below 4.
+ * @param {CompItem} comp
+ * @param {Object} [o]
+ * @param {string} [o.name="ADJ_EXPENSIVE_DARK"]  Layer name.
+ * @param {number} [o.shadows=10]      Shadow Amount.
+ * @param {number} [o.highlights=45]   Highlight Amount.
+ * @param {number} [o.exposure=-0.4]   Exposure, stops.
+ * @param {number} [o.outWhite=0.82]   Levels output white (0-1).
+ * @param {number} [o.outBlack=0.015]  Levels output black (0-1).
+ * @param {number} [o.gamma=0.96]      Levels gamma.
+ * @param {number} [o.sat=-12]         Vibrance "Saturation".
+ * @param {number} [o.vib=6]           Vibrance "Vibrance".
+ * @param {number} [o.warm=4]          Photo Filter density, %.
+ * @param {boolean} [o.dump=false]     Log the Levels parameter list (to check names in a new AE version).
+ * @returns {AVLayer} The adjustment layer.
+ */
 function studyExpensiveDark(comp, o) {
   var L = STU.adj(comp, STU.o(o, "name", "ADJ_EXPENSIVE_DARK")), f;
   try { f = STU.fx(L, "ADBE ShadowHighlight"); STU.set(f, "Auto Amounts", false); STU.set(f, "Shadow Amount", STU.o(o, "shadows", 10)); STU.set(f, "Highlight Amount", STU.o(o, "highlights", 45)); }

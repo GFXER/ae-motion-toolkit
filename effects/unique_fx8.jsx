@@ -19,34 +19,115 @@
 
 var U8_LBL = (typeof LBL !== "undefined") ? LBL : {CONTROL:1,TEXT:2,ADJ:3,SHAPE:4,LIGHT:5,MATTE:7,VIDEO:8,STILL:9,PRECOMP:10};
 
+/**
+ * Option lookup: o[k] when it is defined, else the default.
+ * @param {Object} [o]  Options object (may be null/undefined).
+ * @param {string} k    Key.
+ * @param {*} d         Default.
+ * @returns {*}
+ */
 function _u8o(o, k, d) { return (o && o[k] !== undefined) ? o[k] : d; }
+/**
+ * Writes "[unique_fx8] msg" to the ExtendScript console; never throws.
+ * @param {string} m  Message.
+ * @returns {void}
+ */
 function _u8log(m) { try { $.writeln("[unique_fx8] " + m); } catch (e) {} }
+/**
+ * Formats a caught error as "message L<line>".
+ * @param {Error} e
+ * @returns {string}
+ */
 function _u8err(e) { return String(e.message) + " L" + e.line; }
+/**
+ * Adds the first effect in the list that this AE can add and returns its parade name (a stable handle:
+ * fetch it again with _u8fx after further adds). Logs when none was added.
+ * @param {AVLayer} L
+ * @param {string[]} names  Match names, tried in order.
+ * @returns {string|null} The effect's name, or null.
+ */
 function _u8add(L, names) {   // add first available effect; returns its name in the parade (stable handle)
     var fx = L.property("ADBE Effect Parade"), k;
     for (k = 0; k < names.length; k++) { try { var p = fx.addProperty(names[k]); return p.name; } catch (e) {} }
     _u8log("missing effects: " + names.join(", ")); return null;
 }
+/**
+ * Fetches an effect by its parade name.
+ * @param {AVLayer} L
+ * @param {string|null} nm  Name from _u8add.
+ * @returns {PropertyGroup|null} The effect, or null when nm is null.
+ */
 function _u8fx(L, nm) { return nm ? L.property("ADBE Effect Parade").property(nm) : null; }
+/**
+ * Sets the first parameter found among ids (names or 1-based indices); failures are logged, not thrown.
+ * @param {PropertyGroup|null} fx  The effect; null = no-op.
+ * @param {Array<string|number>} ids  Names or indices, tried in order.
+ * @param {*} v                       Value.
+ * @returns {boolean} true when a value was set.
+ */
 function _u8set(fx, ids, v) {
     var k, p;
     if (!fx) return false;
     for (k = 0; k < ids.length; k++) { try { p = fx.property(ids[k]); } catch (e) { p = null; } if (p) { try { p.setValue(v); return true; } catch (e2) { _u8log("set " + ids[k] + ": " + _u8err(e2)); } } }
     _u8log("param not found: " + ids.join("/")); return false;
 }
+/**
+ * First parameter found among ids (names or 1-based indices).
+ * @param {PropertyGroup|null} fx
+ * @param {Array<string|number>} ids
+ * @returns {Property|null}
+ */
 function _u8prop(fx, ids) { var k, p; if (!fx) return null; for (k = 0; k < ids.length; k++) { try { p = fx.property(ids[k]); } catch (e) { p = null; } if (p) return p; } return null; }
+/**
+ * Keys values at times, then gives every key of the property a speed-0 ease (one per value dimension, so use it
+ * on non-spatial properties). Does nothing when p is null.
+ * @param {Property|null} p
+ * @param {number[]} ts      Key times, seconds.
+ * @param {Array} vs         Key values.
+ * @param {number} [outInf=40]  Out influence, %.
+ * @param {number} [inInf=75]   In influence, %.
+ * @returns {void}
+ */
 function _u8keys(p, ts, vs, outInf, inInf) {
     if (!p) return; var k;
     for (k = 0; k < ts.length; k++) p.setValueAtTime(ts[k], vs[k]);
     for (k = 1; k <= p.numKeys; k++) { try { var n = (p.value instanceof Array) ? p.value.length : 1, a = [], b = [], j; for (j = 0; j < n; j++) { a.push(new KeyframeEase(0, inInf || 75)); b.push(new KeyframeEase(0, outInf || 40)); } p.setTemporalEaseAtKey(k, a, b); } catch (e) {} }
 }
+/**
+ * Adjustment layer trimmed to [t0, t1], label ADJ.
+ * @param {CompItem} comp
+ * @param {string} name
+ * @param {number} t0  In point, seconds.
+ * @param {number} t1  Out point, seconds.
+ * @returns {AVLayer}
+ */
 function _u8adj(comp, name, t0, t1) {
     var a = comp.layers.addSolid([1,1,1], name, comp.width, comp.height, 1);
     a.adjustmentLayer = true; a.label = U8_LBL.ADJ; a.inPoint = t0; a.outPoint = t1; return a;
 }
+/**
+ * Removes every effect from a layer.
+ * @param {AVLayer} L
+ * @returns {void}
+ */
 function _u8stripFx(L) { var fx = L.property("ADBE Effect Parade"); while (fx.numProperties > 0) fx.property(1).remove(); }
 
 // ---- effect 1 -------------------------------------------------------------------------------------------
+/**
+ * Depth "stacked layers" reveal (effect 1): on the depth map layer (or a Tint luma stand-in copy of the clip
+ * when depthLayer is null) above the clean clip: Levels input white 0.05 -> 1 until the middle (reveal),
+ * Extract black point 0 -> 200 from the middle (takeover), Colorama gray ramp with Cycle Repetitions and a
+ * Phase Shift drift (stacked bands), Mosaic (24 x 24 cells, sharp colours), a small glow, top layer in
+ * Classic Difference.
+ * @param {CompItem} comp
+ * @param {AVLayer} clip                 Clean clip (stays underneath, untouched).
+ * @param {AVLayer|null} depthLayer      Grayscale depth map footage (white = near), same timing as clip.
+ * @param {number} t0                    Start, seconds.
+ * @param {number} t1                    End, seconds.
+ * @param {Object} [opts]
+ * @param {number} [opts.reps=4]         Colorama Cycle Repetitions.
+ * @returns {{top: AVLayer, base: AVLayer}} The effect layer (FX_DEPTHLAYERS) and the clean clip.
+ */
 function depthLayerReveal(comp, clip, depthLayer, t0, t1, opts) {
     var tm = t0 + (t1 - t0) * 0.5;
     var base = clip;                               // clean clip stays underneath
@@ -86,6 +167,24 @@ function depthLayerReveal(comp, clip, depthLayer, t0, t1, opts) {
 
 // ---- effect 2 -------------------------------------------------------------------------------------------
 // clip shot on a white/bright background. opts.star = [cx, cy, rOuter] in comp px.
+/**
+ * B&W star poster (effect 2) for a clip shot on a white background: a dark-red tinted copy at the bottom, a
+ * star shape above it, and the clip on top keyed on white (Linear Color Key) then Tint swapped (dark -> white)
+ * + Threshold, so the subject reads as a B/W cutout over the star. Optional Colorama flicker on the cutout.
+ * @param {CompItem} comp
+ * @param {AVLayer} clip  Clip on a white or bright background (effects are added to it).
+ * @param {Object} [opts]
+ * @param {number} [opts.cx]                          Star centre x; default comp centre.
+ * @param {number} [opts.cy]                          Star centre y; default 0.45 x comp height.
+ * @param {number} [opts.r]                           Star outer radius; default 0.42 x comp width
+ *                                                    (inner radius 0.58 x r).
+ * @param {number} [opts.points=6]                    Star points.
+ * @param {number[]} [opts.red=[0.45,0.02,0.03]]      Tint "Map White To" on the background copy.
+ * @param {number[]} [opts.starColor=[0.86,0.05,0.05]] Star fill.
+ * @param {number} [opts.level=128]                   Threshold level.
+ * @param {boolean} [opts.flicker=true]               Colorama phase flicker (8 fps random) at 0.85 blend.
+ * @returns {{bg: AVLayer, star: ShapeLayer, cut: AVLayer}}
+ */
 function starPosterBW(comp, clip, opts) {
     var cx = _u8o(opts, "cx", comp.width / 2), cy = _u8o(opts, "cy", comp.height * 0.45), R = _u8o(opts, "r", comp.width * 0.42);
     var bg = clip.duplicate(); bg.name = "VID_STAR_BG"; bg.moveAfter(clip);
@@ -121,6 +220,21 @@ function starPosterBW(comp, clip, opts) {
 
 // ---- effect 4 -------------------------------------------------------------------------------------------
 // clipB sits above clipA and starts at t0. A colour key with rising tolerance eats B in, Echo smears it.
+/**
+ * Key-slide echo (effect 4): clipB (above clip A, starting at t0) gets a Linear Color Key whose tolerance
+ * falls 1 -> 0 (fully keyed -> fully visible) over dur, and an Echo adjustment layer above it smears the
+ * reveal (echoes drop to 1 by the end, layer opacity 0 -> 100 in 4 f).
+ * @param {CompItem} comp
+ * @param {AVLayer} clipB  Incoming clip.
+ * @param {number} t0      Start, seconds.
+ * @param {number} dur     Length, seconds.
+ * @param {Object} [opts]
+ * @param {number[]} [opts.keyColor=[0.5,0.45,0.4]]  Key colour (any colour from the shot works).
+ * @param {number} [opts.echoes=8]                   Echo count at the start.
+ * @param {number} [opts.operator=6]                 Echo Operator menu index (6 = Composite In Front,
+ *                                                   unverified).
+ * @returns {AVLayer} The Echo adjustment layer (ADJ_ECHO).
+ */
 function keySlideEcho(comp, clipB, t0, dur, opts) {
     var fd = comp.frameDuration;
     var nK = _u8add(clipB, ["ADBE Linear Color Key2", "ADBE Linear Color Key"]);
@@ -140,6 +254,18 @@ function keySlideEcho(comp, clipB, t0, dur, opts) {
 }
 
 // ---- effect 5 -------------------------------------------------------------------------------------------
+/**
+ * Ball action glow (effect 5): a clean effect-free copy goes under the clip; the clip gets CC Vignette (amount
+ * 100 -> 0 over 18 f, the reveal at the head of the chain), CC Ball Action, Colorama green ramp and a small glow.
+ * @param {CompItem} comp
+ * @param {AVLayer} clip  Clip (effects are added to it).
+ * @param {number} t0     Reveal start, seconds.
+ * @param {Object} [opts]
+ * @param {number} [opts.grid=8]   CC Ball Action "Grid Spacing".
+ * @param {number} [opts.ball=90]  CC Ball Action "Ball Size".
+ * @param {number} [opts.reps=3]   Colorama Cycle Repetitions.
+ * @returns {{top: AVLayer, base: AVLayer}} The clip and the clean copy.
+ */
 function ballActionGlow(comp, clip, t0, opts) {
     var fd = comp.frameDuration;
     var base = clip.duplicate(); base.name = "VID_CLEAN_" + clip.name; _u8stripFx(base); base.moveAfter(clip);

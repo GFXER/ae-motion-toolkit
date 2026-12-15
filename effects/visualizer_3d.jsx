@@ -10,8 +10,22 @@
 
 if (typeof LBL === "undefined") { var LBL = {CONTROL:1,TEXT:2,ADJ:3,SHAPE:4,LIGHT:5,MATTE:7,VIDEO:8,STILL:9,PRECOMP:10,GUIDE:12,AUDIO:15}; }
 
+/**
+ * Option lookup: o[k] when it is defined, else the default.
+ * @param {Object} [o]  Options object (may be null/undefined).
+ * @param {string} k    Key.
+ * @param {*} d         Default.
+ * @returns {*}
+ */
 function _v3o(o, k, d) { return (o && o[k] !== undefined) ? o[k] : d; }
 
+/**
+ * LCD texture inside the screen comp: a black solid with Grid (size from width slider, width 6, border 1.5,
+ * grey lines) at 50 % in Add mode. It has to live inside the screen comp because Grid replaces the pixels of
+ * the layer it is on. Failures are logged.
+ * @param {CompItem} screenComp
+ * @returns {void}
+ */
 function _v3lcd(screenComp) {           // grid overlay INSIDE the screen comp (Grid replaces pixels otherwise)
     var g = screenComp.layers.addSolid([0, 0, 0], "SHP_LCD_GRID", screenComp.width, screenComp.height, 1, screenComp.duration);
     g.label = LBL.SHAPE; g.blendingMode = BlendingMode.ADD;
@@ -21,10 +35,37 @@ function _v3lcd(screenComp) {           // grid overlay INSIDE the screen comp (
     var gr = fx.property(1);
     try { gr.property(2).setValue(2); }                                   // Size From: Width Slider
     catch (e) { $.writeln("v3 grid size-from: " + String(e.message) + " L" + e.line); }
-    try { gr.property(4).setValue(6); gr.property(6).setValue(1.5); gr.property(8).setValue([0.5, 0.5, 0.5]); } // width, border, grey
+    try { gr.property(4).setValue(6); gr.property(6).setValue(1.5); }    // width, border
     catch (e2) { $.writeln("v3 grid params: " + String(e2.message) + " L" + e2.line); }
+    // grey lines: by name, index 8 is Feather > Width (the colour never got set before)
+    try { gr.property("Color").setValue([0.5, 0.5, 0.5]); }
+    catch (e3) { $.writeln("v3 grid color: " + String(e3.message) + " L" + e3.line); }
 }
 
+/**
+ * 3D visualizer scene: two-node camera (28 mm on 36 mm film) with depth of field, an environment light whose
+ * Y rotation reveals the model (darkY -> heroY, eased), and the screen comp as a 3D layer placed on the model
+ * (LCD grid inside it, Exposure -0.35, glow, S_ScanLines when Sapphire is there). Optional audio drive: a
+ * Slider named "AMP" on a control layer pushes the screen exposure and scale. Turns on comp motion blur.
+ * Needs AE 24+ for the environment light; import the .glb yourself and pass its layer.
+ * @param {CompItem} comp
+ * @param {AVLayer|null} modelLayer  GLB model layer (made 3D, renamed IMG_...); null = screen stays at the centre.
+ * @param {CompItem} screenComp      Screen content comp.
+ * @param {Object} [opts]
+ * @param {number} [opts.focus=860]        Camera focus distance.
+ * @param {number} [opts.aperture=40]      Camera aperture.
+ * @param {number} [opts.blur=135]         Camera blur level, %.
+ * @param {number} [opts.tReveal=0]        Light reveal start, seconds.
+ * @param {number} [opts.revealSec=2.5]    Light reveal length, seconds.
+ * @param {number} [opts.darkY=140]        Light Y rotation at the start, degrees.
+ * @param {number} [opts.heroY=0]          Light Y rotation at the end, degrees.
+ * @param {number} [opts.zPop=6]           Screen nudge toward the camera, px.
+ * @param {boolean} [opts.orientFix=true]  Swap the model orientation's last two values for the screen
+ *                                         (GLB axis order).
+ * @param {number} [opts.screenScale=20]   Screen layer scale, %.
+ * @param {string|null} [opts.ampLayer=null]  Name of the layer with the "AMP" slider (0-30); null = no audio drive.
+ * @returns {{cam: CameraLayer, light: LightLayer, screen: AVLayer}}
+ */
 function visualizer3d(comp, modelLayer, screenComp, opts) {
     var W = comp.width, H = comp.height, fd = comp.frameDuration;
     var c = [W / 2, H / 2];

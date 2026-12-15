@@ -28,23 +28,71 @@ var NS_LBL = {
     PC: (typeof LBL !== "undefined" && LBL.PC) ? LBL.PC : 10
 };
 
+/**
+ * Writes "[noahsocold_fx] msg" to the ExtendScript console; never throws.
+ * @param {string} msg  Message.
+ * @returns {void}
+ */
 function nsLog(msg) { try { $.writeln("[noahsocold_fx] " + msg); } catch (e) {} }
+/**
+ * Comp frame rate from its frame duration.
+ * @param {CompItem} comp
+ * @returns {number} Frames per second.
+ */
 function nsFps(comp) { return 1 / comp.frameDuration; }
+/**
+ * Pixel scale against the 1920 px wide tutorials.
+ * @param {CompItem} comp
+ * @returns {number} comp.width / 1920.
+ */
 function nsK(comp) { return comp.width / 1920; }               // pixel scale vs the 1080p tutorials
+/**
+ * Tutorial frames (counted at 30 fps) to seconds, so the duration stays the same at any comp fps.
+ * @param {CompItem} comp  Unused, kept for call symmetry with nsK.
+ * @param {number} f30     Frames at 30 fps.
+ * @returns {number} Seconds.
+ */
 function nsF(comp, f30) { return (f30 / 30); }                  // tutorial frames @30 -> seconds (same duration at any fps)
+/**
+ * Adds an effect; a failure is logged, not thrown.
+ * @param {AVLayer} L
+ * @param {string} mn  Effect match name.
+ * @returns {PropertyGroup|null} The new effect (re-fetch it with nsGet after further adds), or null.
+ */
 function nsFx(L, mn) {
     try { return L.property("ADBE Effect Parade").addProperty(mn); }
     catch (e) { nsLog("addProperty failed " + mn + ": " + String(e.message) + " L" + e.line); return null; }
 }
 // re-fetch an effect by name AFTER all effects were added (adding effects invalidates old references)
+/**
+ * Re-fetches an effect by its name after more effects were added (adding effects invalidates old references).
+ * @param {AVLayer} L
+ * @param {PropertyGroup} fx  The effect reference returned by nsFx.
+ * @returns {PropertyGroup} The live effect.
+ */
 function nsGet(L, fx) { return L.property("ADBE Effect Parade").property(fx.name); }
 // property by display name list, then by index fallback
+/**
+ * Finds an effect parameter by the first display name that exists, else by index.
+ * @param {PropertyGroup} fx  The effect.
+ * @param {string[]} names    Display names, tried in order.
+ * @param {number} [idx]      1-based index fallback; 0 = none.
+ * @returns {Property|null} The parameter, or null (logged).
+ */
 function nsProp(fx, names, idx) {
     var q, p = null;
     for (q = 0; q < names.length; q++) { try { p = fx.property(names[q]); } catch (e) { p = null; } if (p) return p; }
     if (idx) { try { return fx.property(idx); } catch (e2) {} }
     nsLog("prop not found: " + names[0]); return null;
 }
+/**
+ * nsProp + setValue; failures are logged, not thrown.
+ * @param {PropertyGroup} fx  The effect.
+ * @param {string[]} names    Display names, tried in order.
+ * @param {number} idx        1-based index fallback; 0 = none.
+ * @param {*} v               Value.
+ * @returns {Property|null} The parameter, or null when it was not found.
+ */
 function nsSet(fx, names, idx, v) {
     var p = nsProp(fx, names, idx);
     if (!p) return null;
@@ -52,6 +100,14 @@ function nsSet(fx, names, idx, v) {
     return p;
 }
 // dropdown by label (AE propertyParameters), else 1-based fallback index
+/**
+ * Sets a dropdown by its label (matched case-insensitively through propertyParameters), else to the
+ * fallback index. Does nothing when p is null.
+ * @param {Property|null} p   Dropdown parameter.
+ * @param {string} label      Menu label, e.g. "Smeary".
+ * @param {number} fallback   1-based menu index used when the label isn't found.
+ * @returns {void}
+ */
 function nsDrop(p, label, fallback) {
     if (!p) return;
     var q, lst = null;
@@ -63,7 +119,21 @@ function nsDrop(p, label, fallback) {
     }
     try { p.setValue(fallback); } catch (e2) { nsLog("dropdown failed " + label + ": " + String(e2.message)); }
 }
+/**
+ * Array of n identical KeyframeEase objects.
+ * @param {number} n    Count (property dimensions).
+ * @param {number} spd  Speed.
+ * @param {number} inf  Influence, %.
+ * @returns {KeyframeEase[]}
+ */
 function nsEaseArr(n, spd, inf) { var a = [], q; for (q = 0; q < n; q++) a.push(new KeyframeEase(spd, inf)); return a; }
+/**
+ * Speed-0 ease with the given influence on both sides of key k; tries 1, 2 and 3 dimensions until AE takes it.
+ * @param {Property} p  Keyed property.
+ * @param {number} k    Key index.
+ * @param {number} inf  Influence, %.
+ * @returns {void}
+ */
 function nsEase(p, k, inf) {
     var dims = [1, 2, 3], d;
     for (d = 0; d < dims.length; d++) {
@@ -71,6 +141,14 @@ function nsEase(p, k, inf) {
     }
 }
 // keys: times[] / vals[]; ease "easy" (33.33 % = AE Easy Ease, as in all three tutorials) | "linear" | "hold"
+/**
+ * Adds keys and sets their interpolation. Does nothing when p is null.
+ * @param {Property|null} p
+ * @param {number[]} times   Key times, seconds.
+ * @param {Array} vals       Key values, same length as times.
+ * @param {string} [ease]    "hold", "linear", anything else = Easy Ease (33.333 % influence, speed 0).
+ * @returns {void}
+ */
 function nsKeys(p, times, vals, ease) {
     if (!p) return;
     var q, k;
@@ -81,6 +159,14 @@ function nsKeys(p, times, vals, ease) {
         else nsEase(p, k, 33.333);
     }
 }
+/**
+ * Adjustment layer trimmed to [t0, t0 + dur], label ADJ.
+ * @param {CompItem} comp
+ * @param {string} name
+ * @param {number} t0   In point, seconds.
+ * @param {number} dur  Length, seconds (the solid is at least one frame long).
+ * @returns {AVLayer}
+ */
 function nsAdj(comp, name, t0, dur) {
     var L = comp.layers.addSolid([1, 1, 1], name, comp.width, comp.height, 1, Math.max(dur, comp.frameDuration));
     L.adjustmentLayer = true; L.startTime = 0; L.inPoint = t0; L.outPoint = t0 + dur; L.label = NS_LBL.ADJ;
@@ -91,6 +177,16 @@ function nsAdj(comp, name, t0, dur) {
 // 1) GHOST TRAIL (1CQgJiD2oGU). Noise maps are baked into precomps, so the Time Displacement /
 //    Displacement Map "Effects & Masks" source setting (not scriptable) is not needed.
 // ---------------------------------------------------------------------------------------------------
+/**
+ * Bakes an animated Fractal Noise map into a new comp (comp size and fps): Smeary / Spline, contrast 370,
+ * brightness 50, scale 150, evolution 0 -> 360 over the comp, optional Posterize. Used as the map layer for
+ * Time Displacement / Displacement Map, so their "Effects & Masks" source setting (not scriptable) isn't needed.
+ * @param {CompItem} comp         Comp whose size and frame rate are copied.
+ * @param {string} name           New comp name.
+ * @param {number} dur            New comp duration, seconds.
+ * @param {number} [posterizeLevels]  Posterize level; 0 or missing = no Posterize.
+ * @returns {CompItem} The map comp.
+ */
 function nsNoiseMapComp(comp, name, dur, posterizeLevels) {
     var mc = app.project.items.addComp(name, comp.width, comp.height, 1, dur, nsFps(comp));
     var s = mc.layers.addSolid([0, 0, 0], "SHP_FRACTAL_NOISE", comp.width, comp.height, 1, dur);
@@ -108,6 +204,27 @@ function nsNoiseMapComp(comp, name, dur, posterizeLevels) {
 }
 // cutLayer must be a PRECOMP of the roto cutout (tutorial: feather 10, shift edge -35; ours: matte_subject +
 // 1 px Simple Choker inside the precomp). A layer that relies on a track matte loses it when duplicated.
+/**
+ * Liquid ghost trail behind a roto'd subject: duplicates cutLayer below itself (FX_GHOST_TRAIL) and stacks
+ * Time Displacement or Turbulent Displace -> CC Force Motion Blur (16 samples, 360 deg) -> Echo ->
+ * horizontal Displacement Map [-> Tritone]. Noise maps are added as disabled precomp layers (MATTE_GHOST_NOISE,
+ * plus MATTE_GHOST_NOISE_POST posterized to 5 in "time" mode). Everything builds in over the ramp.
+ * Heavy to render with Time Displacement.
+ * cutLayer must be a precomp of the cutout: a layer that relies on a track matte loses it when duplicated.
+ * @param {CompItem} comp
+ * @param {AVLayer} cutLayer  Precomp layer of the cutout subject.
+ * @param {number} t0         Trail start, seconds.
+ * @param {Object} [opts]
+ * @param {string} [opts.mode="time"]   "time" (Time Displacement, max time 0 -> 1 s, 12 fps; Echo Maximum
+ *                                      0 -> 5 echoes; 100 px displacement) or "turb" (Turbulent Displace Cross
+ *                                      Displacement, amount and evolution over the whole trail; Echo composite
+ *                                      in front 0 -> 8; 50 px). Pixel values are at 1080p and scale with nsK.
+ * @param {number} [opts.dur]           Trail length, seconds; default up to cutLayer's out point.
+ * @param {number} [opts.ramp]          Build-in length, seconds; default 18 f ("time") or 10 f ("turb") at 30 fps.
+ * @param {number[]|boolean} [opts.tint=[1,0.55,0.12]]  Tritone midtone ("time" mode only; Blend With Original
+ *                                      100 -> 0 over the ramp). false = no Tritone.
+ * @returns {AVLayer} The ghost layer.
+ */
 function ghostTrail(comp, cutLayer, t0, opts) {
     opts = opts || {};
     var mode = opts.mode || "time";
@@ -180,6 +297,17 @@ function ghostTrail(comp, cutLayer, t0, opts) {
 // ---------------------------------------------------------------------------------------------------
 // 2) BLUR PULSE (TT #1): Fast Box Blur radius 0 / 15 (1080p) alternating every 2 f, all keys Easy Ease.
 // ---------------------------------------------------------------------------------------------------
+/**
+ * Texture pulse: adjustment layer with Fast Box Blur (repeat edge pixels) whose radius alternates 0 / peak every
+ * step, all keys Easy Ease.
+ * @param {CompItem} comp
+ * @param {number} t0  Start, seconds.
+ * @param {number} t1  End, seconds.
+ * @param {Object} [opts]
+ * @param {number} [opts.peak]       Peak radius; default 15 px at 1080p, scaled with nsK.
+ * @param {number} [opts.stepF30=2]  Step length in frames at 30 fps.
+ * @returns {AVLayer} The adjustment layer (ADJ_BLUR_PULSE).
+ */
 function blurPulse(comp, t0, t1, opts) {
     opts = opts || {};
     var peak = (opts.peak !== undefined) ? opts.peak : 15 * nsK(comp);
@@ -200,6 +328,12 @@ function blurPulse(comp, t0, t1, opts) {
 //    One step = 1 f @30 by default (opts.stepF = frames at comp fps; at 50/60 fps use 2 f so it still reads).
 //    Ends with an 8 f (@30) Exposure 2.5 -> 0 flash adjustment layer into whatever follows.
 // ---------------------------------------------------------------------------------------------------
+/**
+ * Adds a rectangle mask over the left or right half of the layer's source.
+ * @param {AVLayer} L
+ * @param {string} side  "L" = left half, anything else = right half.
+ * @returns {PropertyGroup} The mask.
+ */
 function nsHalfMask(L, side) {
     var w = L.source.width, h = L.source.height;
     var m = L.property("ADBE Mask Parade").addProperty("ADBE Mask Atom");
@@ -209,6 +343,23 @@ function nsHalfMask(L, side) {
     m.property("ADBE Mask Shape").setValue(sh);
     return m;
 }
+/**
+ * One-framer flicker: for each pattern character, a 1-step duplicate of that source on top of the stack.
+ * "A", "B", "C"... pick srcs[0], srcs[1]...; "M" = mirrored insert (a half-frame mask of the mirror source
+ * plus a horizontally flipped copy of it, so the subject must sit on one half). Unknown letters are skipped.
+ * Ends with an Exposure flash adjustment layer (8 f at 30 fps, flashStops -> 0) into whatever follows.
+ * @param {CompItem} comp
+ * @param {AVLayer[]} srcs   Source layers already on the timeline (they are duplicated, not moved).
+ * @param {number} t0        Start, seconds.
+ * @param {string} pattern   e.g. "ABABMBMB".
+ * @param {Object} [opts]
+ * @param {number} [opts.stepF]          Step length in comp frames; default 1 f at 30 fps (2 f at 50/60 fps).
+ * @param {number} [opts.mirrorSrc]      Index into srcs for "M"; default the last source.
+ * @param {string} [opts.side="R"]       Half kept for the mirror: "L" or "R".
+ * @param {boolean} [opts.flash=true]    false = no closing flash.
+ * @param {number} [opts.flashStops=2.5] Flash exposure, stops.
+ * @returns {AVLayer[]} All layers made, flash last.
+ */
 function mirrorFlicker(comp, srcs, t0, pattern, opts) {
     opts = opts || {};
     var fd = comp.frameDuration;
@@ -250,6 +401,17 @@ function mirrorFlicker(comp, srcs, t0, pattern, opts) {
 // 4) X-RAY GRUNGE (TT #3) adjustment stack. Curves (not scriptable as data) -> Pro Levels pulls
 //    highlights and shadows down a little, same intent.
 // ---------------------------------------------------------------------------------------------------
+/**
+ * X-ray grunge adjustment stack: Glow (radius 120 px at 1080p, low intensity) -> Invert -> Tint (B&W) -> mono
+ * Noise 10 % (clipping on) -> Pro Levels (input black 0.03, output white 0.90; Curves stand-in) -> Gaussian
+ * Blur 3 px (repeat edge pixels).
+ * @param {CompItem} comp
+ * @param {number} t0   Start, seconds.
+ * @param {number} dur  Length, seconds.
+ * @param {Object} [opts]
+ * @param {number} [opts.glowInt=0.4]  Glow intensity.
+ * @returns {AVLayer} The adjustment layer (ADJ_XRAY_GRUNGE).
+ */
 function xrayGrunge(comp, t0, dur, opts) {
     opts = opts || {};
     var k = nsK(comp);
@@ -278,6 +440,14 @@ function xrayGrunge(comp, t0, dur, opts) {
 //    (mask, drop shadow) is stacked over the LAST freeze -> collage. Then everything is precomposed, Exposure
 //    wiggle(12,2) flickers it and Transform scale 100 -> 107 % pushes in on the eye point.
 // ---------------------------------------------------------------------------------------------------
+/**
+ * Duplicate of src frozen on one source frame (time remap with no keys) and trimmed to [t0, t0 + dur].
+ * @param {AVLayer} src
+ * @param {number} srcT  Source time to hold, seconds.
+ * @param {number} t0    Start (also the new start time), seconds.
+ * @param {number} dur   Length, seconds.
+ * @returns {AVLayer} The frozen layer.
+ */
 function nsFreeze(src, srcT, t0, dur) {
     var L = src.duplicate();
     L.timeRemapEnabled = true;
@@ -287,6 +457,17 @@ function nsFreeze(src, srcT, t0, dur) {
     L.startTime = t0; L.inPoint = t0; L.outPoint = t0 + dur;
     return L;
 }
+/**
+ * Puts the eye midpoint of a frame on the target: anchor = eye point, position = target, rotation levels the
+ * eye line, scale makes the inter-pupil distance equal eyeDist.
+ * @param {AVLayer} L
+ * @param {Object} f  One frames[] entry: ex, ey = eye midpoint (source px), rot = eye-line roll (deg),
+ *                    d = inter-pupil distance (source px; 0 = no scaling).
+ * @param {number[]} target     Comp position for the eye point.
+ * @param {number} eyeDist      Wanted inter-pupil distance, comp px.
+ * @param {number} baseScale    Extra scale factor (1 = none).
+ * @returns {void}
+ */
 function nsEyeAlign(L, f, target, eyeDist, baseScale) {
     var T = L.property("ADBE Transform Group");
     var sc = baseScale * (f.d ? eyeDist / f.d : 1) * 100;
@@ -295,6 +476,28 @@ function nsEyeAlign(L, f, target, eyeDist, baseScale) {
     T.property("ADBE Scale").setValue([sc, sc]);
     T.property("ADBE Rotate Z").setValue(-(f.rot || 0));
 }
+/**
+ * Eye-locked picture flicker: each entry in frames becomes a freeze (3 f at 30 fps) aligned on the eyes, with
+ * CC RepeTile (Unfold) filling the exposed edges. From the 2nd entry on, an eye-strip cutout of that frame
+ * (rectangle mask, drop shadow, small offset and tilt) is stacked over the last freeze, which builds a collage.
+ * Everything is precomposed into PC_PICTURE_FLICKER; that layer gets Exposure wiggle and a scale push-in on the
+ * eye point over the whole run.
+ * @param {CompItem} comp
+ * @param {AVLayer} src  Footage layer with the face.
+ * @param {Object[]} frames  One entry per freeze: {t, ex, ey, rot, d} = source time (s), eye midpoint (source
+ *                           px), eye-line roll (deg), inter-pupil distance (source px), e.g. from a face-landmark pass.
+ * @param {Object} [opts]
+ * @param {number} [opts.holdF30=3]       Freeze length, frames at 30 fps.
+ * @param {number[]} [opts.target]        Eye point in comp px; default [w/2, 0.42 h].
+ * @param {number} [opts.eyeDist]         Inter-pupil distance in comp px; default 20 % of the comp width.
+ * @param {number} [opts.baseScale=1]     Extra scale factor.
+ * @param {number} [opts.t0=0]            Start, seconds.
+ * @param {boolean} [opts.collage=true]   false = no eye-strip cutouts.
+ * @param {number} [opts.wigFreq=12]      Exposure wiggle frequency.
+ * @param {number} [opts.wigAmt=2]        Exposure wiggle amount, stops.
+ * @param {number} [opts.push=107]        Scale at the end of the push-in, %.
+ * @returns {AVLayer|null} The precomp layer, or null when it could not be found after precomposing.
+ */
 function eyeFlicker(comp, src, frames, opts) {
     opts = opts || {};
     var hold = nsF(comp, opts.holdF30 || 3);
