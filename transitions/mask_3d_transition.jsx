@@ -15,8 +15,25 @@
 
 if (typeof LBL === "undefined") { var LBL = {CONTROL:1,TEXT:2,ADJ:3,SHAPE:4,LIGHT:5,MATTE:7,VIDEO:8,STILL:9,PRECOMP:10,GUIDE:12,AUDIO:15}; }
 
+/**
+ * Option lookup: o[k] when it is defined, else the default.
+ * @param {Object} [o]  Options object (may be null/undefined).
+ * @param {string} k    Key.
+ * @param {*} d         Default.
+ * @returns {*}
+ */
 function _m3o(o, k, d) { return (o && o[k] !== undefined) ? o[k] : d; }
 
+/**
+ * Sets the temporal ease (speed 0) on key k with one KeyframeEase per dimension (one for spatial and 1D
+ * properties). If AE rejects the count on a multi-dimensional property (2D-layer Scale wants 2 or 3), it retries
+ * once with the other count; a final failure is logged.
+ * @param {Property} prop     Keyed property.
+ * @param {number} k          Key index (1-based).
+ * @param {number} inInf      Incoming influence in %.
+ * @param {number} outInf     Outgoing influence in %.
+ * @returns {void}
+ */
 function _m3ease(prop, k, inInf, outInf) {
     var vt = prop.propertyValueType, n = 1;
     if (vt !== PropertyValueType.TwoD_SPATIAL && vt !== PropertyValueType.ThreeD_SPATIAL && vt !== PropertyValueType.OneD) {
@@ -31,6 +48,20 @@ function _m3ease(prop, k, inInf, outInf) {
 }
 
 // two keys with an asymmetric "spike": the speed peak lands at peakFrac of the move
+/**
+ * Two keys v0 -> v1 with a speed spike whose peak sits near peakFrac of the move: below 0.5 the outgoing
+ * influence of the first key shrinks (shorter run-up), above 0.5 the incoming influence of the last key shrinks;
+ * both stay >= 10 %. The free sides get 33 %.
+ * @param {Property} prop       Property to key.
+ * @param {number} t0           Start time (s).
+ * @param {number} t1           End time (s).
+ * @param {*} v0                Start value.
+ * @param {*} v1                End value.
+ * @param {number} peakFrac     Where the speed peak sits, 0-1 (1/3 = house 1:2).
+ * @param {number} infOut       Outgoing influence of the first key at peakFrac 0.5, in %.
+ * @param {number} infIn        Incoming influence of the last key at peakFrac 0.5, in %.
+ * @returns {void}
+ */
 function _m3keys(prop, t0, t1, v0, v1, peakFrac, infOut, infIn) {
     prop.setValueAtTime(t0, v0); prop.setValueAtTime(t1, v1);
     var k0 = prop.nearestKeyIndex(t0), k1 = prop.nearestKeyIndex(t1);
@@ -41,6 +72,13 @@ function _m3keys(prop, t0, t1, v0, v1, peakFrac, infOut, infIn) {
     _m3ease(prop, k1, i, 33);
 }
 
+/**
+ * Optional speed ramp: turns on Time Remap and adds keys [comp time, source time] with flat S-curves (60 %).
+ * Does nothing for an empty list.
+ * @param {AVLayer} layer
+ * @param {Array.<number[]>} [pts]  Keys as [t, srcSec] pairs.
+ * @returns {void}
+ */
 function _m3ramp(layer, pts) {
     if (!pts || !pts.length) return;
     layer.timeRemapEnabled = true;
@@ -49,6 +87,29 @@ function _m3ramp(layer, pts) {
     for (var r = 1; r <= tr.numKeys; r++) _m3ease(tr, r, 60, 60);      // flat S-curves like the tutorial
 }
 
+/**
+ * No-plugin 3D mask transition: A rides up and grows, B rises from below and settles, and a roto'd copy of B
+ * moves with B so the subject breaks over A. Each clip is parented to a control null (CTRL_M3D_A / CTRL_M3D_B,
+ * comp centre) that carries the keys. Stacking becomes roto above B above A; B (and the roto copy) start at
+ * tStart; motion blur is turned on for the comp and all layers involved.
+ * @param {CompItem} comp
+ * @param {AVLayer} layerA                Outgoing shot.
+ * @param {AVLayer} layerB                Incoming shot.
+ * @param {AVLayer|null} layerBroto       Copy of B with a subject track matte, or null.
+ * @param {number} tStart                 Start of the move (s).
+ * @param {number} [durFrames=50]         Length in frames.
+ * @param {Object} [opts]
+ * @param {number} [opts.peakFrac=1/3]    Speed peak position (0.5 = symmetric tutorial spike).
+ * @param {number} [opts.aRise=0.257]     A's rise as a fraction of comp height.
+ * @param {number} [opts.aScale=125]      A's end scale in %.
+ * @param {number} [opts.bDrop=0.715]     B's start offset below centre, fraction of comp height.
+ * @param {number} [opts.bScale=120]      B's start scale in %.
+ * @param {number} [opts.infOut=85]       Outgoing influence of the first keys.
+ * @param {number} [opts.infIn=95]        Incoming influence of the last keys.
+ * @param {{A: Array.<number[]>, B: Array.<number[]>}} [opts.ramp]  Optional time-remap keys [t, srcSec] for A
+ *                                        and B (B's are used for the roto copy too).
+ * @returns {{nullA: AVLayer, nullB: AVLayer}} The control nulls.
+ */
 function mask3dTransition(comp, layerA, layerB, layerBroto, tStart, durFrames, opts) {
     var fd = comp.frameDuration, W = comp.width, H = comp.height;
     var t1 = tStart + (durFrames || 50) * fd;

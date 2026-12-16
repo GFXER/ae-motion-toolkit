@@ -15,8 +15,31 @@
 
 if (typeof LBL === "undefined") { var LBL = {CONTROL:1,TEXT:2,ADJ:3,SHAPE:4,LIGHT:5,MATTE:7,VIDEO:8,STILL:9,PRECOMP:10,GUIDE:12,AUDIO:15}; }
 
+/**
+ * Option lookup: o[k] when it is defined, else the default.
+ * @param {Object} [o]  Options object (may be null/undefined).
+ * @param {string} k    Key.
+ * @param {*} d         Default.
+ * @returns {*}
+ */
 function _trwo(o, k, d) { return (o && o[k] !== undefined) ? o[k] : d; }
 
+/**
+ * Flow-style time remap: clears the Time Remap keys and maps srcA -> srcB over durFrames with the curve
+ * cubic-bezier(0, .85, .27, .94) (burst out at 8.5x the average speed, long glide in at 0.082x), Pixel Motion
+ * frame blending on. Optional reverse tail: revSrcFrames source frames back over revFrames comp frames so the
+ * end never freezes. Extends the layer's out point to the end of the move when needed.
+ * @param {CompItem} comp
+ * @param {AVLayer} layer                 Clip to remap.
+ * @param {number} tStart                 Comp time of the first key (s).
+ * @param {number} srcA                   Source time at tStart (s).
+ * @param {number} srcB                   Source time at the end of the move (s).
+ * @param {number} [durFrames=60]         Move length in comp frames.
+ * @param {Object} [opts]
+ * @param {number} [opts.revSrcFrames=3]  Source frames to play back after the move; 0 = no reverse tail.
+ * @param {number} [opts.revFrames=8]     Comp frames the reverse tail takes.
+ * @returns {Property} The Time Remap property.
+ */
 function flowRemap(comp, layer, tStart, srcA, srcB, durFrames, opts) {
     var fd = comp.frameDuration;
     var dur = (durFrames || 60) * fd, t1 = tStart + dur;
@@ -44,6 +67,13 @@ function flowRemap(comp, layer, tStart, srcA, srcB, durFrames, opts) {
     return tr;
 }
 
+/**
+ * Finds a parameter by name and sets it unless v is null; missing parameters and failed sets are logged.
+ * @param {PropertyGroup} fx  The effect.
+ * @param {string} name       Parameter display name.
+ * @param {*} v               Value, or null to only fetch the parameter.
+ * @returns {Property|null} The parameter, or null when missing.
+ */
 function _trwSet(fx, name, v) {
     var p = null;
     try { p = fx.property(name); } catch (e) { p = null; }
@@ -52,6 +82,17 @@ function _trwSet(fx, name, v) {
     return p;
 }
 
+/**
+ * Three-key envelope v0 -> vp -> v0 at t0, tp, t2: fast attack (33 % / 60 %), sharp-ish peak (20 % in), long
+ * settle (85 % in), with one ease per dimension.
+ * @param {Property} p    Property to key (1D or multi-dimensional, not spatial).
+ * @param {number} t0     Start (s).
+ * @param {number} tp     Peak (s).
+ * @param {number} t2     End (s).
+ * @param {*} v0          Rest value.
+ * @param {*} vp          Peak value.
+ * @returns {void}
+ */
 function _trwEnv(p, t0, tp, t2, v0, vp) {
     p.setValueAtTime(t0, v0); p.setValueAtTime(tp, vp); p.setValueAtTime(t2, v0);
     var n = (p.value instanceof Array) ? p.value.length : 1;
@@ -62,6 +103,23 @@ function _trwEnv(p, t0, tp, t2, v0, vp) {
     p.setTemporalEaseAtKey(3, eD, eA);    // long settle
 }
 
+/**
+ * Warp puddle hit: adjustment layer ADJ_WARP_n from attackF frames before tHit to decayF frames after it, with
+ * S_WarpPuddle (Amplitude envelope 0 -> amp -> 0, frequency, soft wide radii) or, without Sapphire, stock Ripple
+ * (radius 100 %, wave width 140, wave height envelope 0 -> rippleH -> 0), plus a Transform scale bump
+ * 100 -> scale -> 100 on the same envelope.
+ * @param {CompItem} comp
+ * @param {number} tHit                  Peak time (s).
+ * @param {Object} [opts]
+ * @param {number} [opts.attackF=5]      Frames from start to peak.
+ * @param {number} [opts.decayF=100]     Frames from peak to rest.
+ * @param {number} [opts.amp=0.06]       S_WarpPuddle peak Amplitude.
+ * @param {number} [opts.freq=1.7]       S_WarpPuddle Frequency.
+ * @param {number} [opts.phase=0]        S_WarpPuddle Phase Start.
+ * @param {number} [opts.rippleH=60]     Ripple peak Wave Height (fallback only).
+ * @param {number} [opts.scale=104]      Peak Transform scale in %.
+ * @returns {AVLayer} The adjustment layer.
+ */
 function warpPuddle(comp, tHit, opts) {
     var fd = comp.frameDuration;
     var n = 1;

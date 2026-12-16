@@ -18,14 +18,63 @@
 
 if (typeof LBL === "undefined") { var LBL = {CONTROL:1,TEXT:2,ADJ:3,SHAPE:4,LIGHT:5,MATTE:7,VIDEO:8,STILL:9,PRECOMP:10,GUIDE:12,AUDIO:15}; }
 
+/**
+ * Option lookup: o[k] when it is defined, else the default.
+ * @param {Object} [o]  Options object (may be null/undefined).
+ * @param {string} k    Key.
+ * @param {*} d         Default.
+ * @returns {*}
+ */
 function _bto(o, k, d) { return (o && o[k] !== undefined) ? o[k] : d; }
+/**
+ * Sets an effect parameter by name; a missing parameter or a failed set is logged, not thrown.
+ * @param {PropertyGroup} fx  The effect.
+ * @param {string} name       Parameter display name.
+ * @param {*} v               Value.
+ * @returns {void}
+ */
 function _btSet(fx, name, v) { try { var p = fx.property(name); if (p) p.setValue(v); else $.writeln("burn: no param " + name); } catch (e) { $.writeln("burn " + name + ": " + String(e.message) + " L" + e.line); } }
+/**
+ * Gives layer a Luma or Alpha track matte: setTrackMatte (AE 23+), else moves the matte right above it and sets
+ * the legacy trackMatteType.
+ * @param {AVLayer} layer   Layer to be matted.
+ * @param {AVLayer} matte   Matte layer.
+ * @param {boolean} luma    true = Luma, false = Alpha.
+ * @returns {void}
+ */
 function _btMatte(layer, matte, luma) {
     try { layer.setTrackMatte(matte, luma ? TrackMatteType.LUMA : TrackMatteType.ALPHA); return; } catch (e) {}
     matte.moveBefore(layer); layer.trackMatteType = luma ? TrackMatteType.LUMA : TrackMatteType.ALPHA;   // pre-2023
 }
+/**
+ * Gives every key of a 1D property the same ease (speed 0): outInf on the outgoing side, inInf on the incoming
+ * side.
+ * @param {Property} p        Keyed 1D property.
+ * @param {number} outInf     Outgoing influence in %.
+ * @param {number} inInf      Incoming influence in %.
+ * @returns {void}
+ */
 function _btEase(p, outInf, inInf) { for (var k = 1; k <= p.numKeys; k++) p.setTemporalEaseAtKey(k, [new KeyframeEase(0, inInf)], [new KeyframeEase(0, outInf)]); }
 
+/**
+ * Burn transition from A to B: B moves above A and is revealed through a Luma matte that spreads like fire,
+ * with a glowing edge on top. Starts lead seconds before the cut and lasts dur.
+ * Overlay mode (opts.overlay): the fire clip is the matte (MATTE_BURN) and a tinted Screen copy is the edge
+ * (FX_BURN_EDGE), the exact tutorial method. Procedural mode (no overlay): Fractal Noise + a Levels sweep
+ * (Input Black 1 -> 0, Input White 1 -> 0.06, quick bite and long settle) as the matte; the edge is a copy with
+ * a narrow Levels band + Tint + Glow (stock, else a restrained S_Glow) in Add, opacity 0 -> 100 -> 0.
+ * B's in point is pulled back to the start when needed (needs handles on B).
+ * @param {CompItem} comp
+ * @param {AVLayer} A                    Outgoing shot.
+ * @param {AVLayer} B                    Incoming shot.
+ * @param {number} tCut                  Cut time (s).
+ * @param {Object} [opts]
+ * @param {FootageItem} [opts.overlay]   Fire / burn clip on black; omitted = procedural.
+ * @param {number} [opts.lead=0.25]      Seconds the burn starts before tCut.
+ * @param {number} [opts.dur=1.1]        Burn length in seconds.
+ * @param {number[]} [opts.tint=[0.75,0.2,1]]  Edge colour (Tint "Map White To"), 0-1.
+ * @returns {{matte: AVLayer, glow: AVLayer}} The matte layer and the edge layer.
+ */
 function burnTransition(comp, A, B, tCut, opts) {
     var lead = _bto(opts, "lead", 0.25), dur = _bto(opts, "dur", 1.1);
     var t0 = tCut - lead, t1 = t0 + dur;

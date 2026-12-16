@@ -15,8 +15,20 @@
 
 if (typeof LBL === "undefined") { var LBL = {CONTROL:1,TEXT:2,ADJ:3,SHAPE:4,LIGHT:5,MATTE:7,VIDEO:8,STILL:9,PRECOMP:10,GUIDE:12,AUDIO:15}; }
 
+/**
+ * Option lookup: o[k] when it is defined, else the default.
+ * @param {Object} [o]  Options object (may be null/undefined).
+ * @param {string} k    Key.
+ * @param {*} d         Default.
+ * @returns {*}
+ */
 function _moshOpt(o, k, d) { return (o && o[k] !== undefined) ? o[k] : d; }
 
+/**
+ * Next free mosh number: 1 + the number of layers named ADJ_MOSH_* in the comp.
+ * @param {CompItem} comp
+ * @returns {number}
+ */
 function _moshCount(comp) {
     var n = 0;
     for (var q = 1; q <= comp.numLayers; q++) { if (comp.layer(q).name.indexOf("ADJ_MOSH_") === 0) n++; }
@@ -24,6 +36,16 @@ function _moshCount(comp) {
 }
 
 // Motion-vector stand-in: |B(t) - B(t-1f)|, macroblocked, boosted, + 50 % grey so a static area = no shift.
+/**
+ * Motion-vector stand-in map precomp PC_MOSH_MAP_n: |B(t) - B(t - 1 f)| (two copies of B's source, the top one
+ * in Difference), Mosaic blocks (blocks across, rows to keep them square, sharp colours), Exposure +3 to boost
+ * small differences, and a 50 % grey solid in Add so a static area means no shift.
+ * @param {CompItem} comp       Main comp (size, duration, frame rate).
+ * @param {AVLayer} layerB      Incoming shot; its source, start time and stretch are copied.
+ * @param {number} n            Mosh number for the name.
+ * @param {number} blocks       Mosaic blocks across.
+ * @returns {CompItem}
+ */
 function _moshMapComp(comp, layerB, n, blocks) {
     var fd = comp.frameDuration;
     var mc = app.project.items.addComp("PC_MOSH_MAP_" + n, comp.width, comp.height, comp.pixelAspect, comp.duration, comp.frameRate);
@@ -49,6 +71,27 @@ function _moshMapComp(comp, layerB, n, blocks) {
     return mc;
 }
 
+/**
+ * Motion mosh around a cut, from stock effects: 1 f slivers of B laid over A at cut -2, -4, -6 f, then one
+ * adjustment layer ADJ_MOSH_n (above the top clip) with Displacement Map (driven by the hidden map precomp layer
+ * MATTE_MOSH_MAP_n; skipped when B has no footage/comp source), Tint (chroma loss), Exposure (darker) and,
+ * when found, S_DigitalDamage left at defaults for hand tuning. Its opacity goes 0 -> 100 on the cut (accelerating)
+ * -> 0 (long tail), and every effect rides that curve. The tail is at least twice the build (1:2).
+ * @param {CompItem} comp
+ * @param {AVLayer} layerA               Outgoing shot.
+ * @param {AVLayer} layerB               Incoming shot (needs handles before the cut for the slivers).
+ * @param {number} tCut                  Cut time (s).
+ * @param {number} [durFrames]           Total length in frames; default round(0.75 s / frame).
+ * @param {Object} [opts]
+ * @param {number} [opts.inFrac=1/3]     Share of the length before the cut (min 2 f).
+ * @param {number} [opts.dispPct=7]      Horizontal displacement in % of comp width (vertical = 60 % of it).
+ * @param {number} [opts.blocks=32]      Mosaic blocks across in the map.
+ * @param {number} [opts.tint=55]        Tint amount in % (chroma loss).
+ * @param {number} [opts.expo=-0.5]      Exposure in stops.
+ * @param {number} [opts.slivers=3]      Number of B slivers before the cut; 0 = none.
+ * @param {boolean} [opts.sapphire=true] Try to add S_DigitalDamage.
+ * @returns {{adj: AVLayer, map: AVLayer|null, slivers: AVLayer[]}}
+ */
 function motionMosh(comp, layerA, layerB, tCut, durFrames, opts) {
     var fd = comp.frameDuration;
     var n = _moshCount(comp);

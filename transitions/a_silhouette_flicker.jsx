@@ -22,11 +22,38 @@
 
 if (typeof LBL === "undefined") { var LBL = {CONTROL:1,TEXT:2,ADJ:3,SHAPE:4,LIGHT:5,MATTE:7,VIDEO:8,STILL:9,PRECOMP:10,GUIDE:12,AUDIO:15}; }
 
+/**
+ * Option lookup: o[k] when it is defined, else the default.
+ * @param {Object} [o]  Options object (may be null/undefined).
+ * @param {string} k    Key.
+ * @param {*} d         Default.
+ * @returns {*}
+ */
 function _sfo(o, k, d) { return (o && o[k] !== undefined) ? o[k] : d; }
 
+/**
+ * Trims a layer to [a, b], inPoint first (AE 26.5 quirk).
+ * @param {Layer} l
+ * @param {number} a  In point (s).
+ * @param {number} b  Out point (s).
+ * @returns {void}
+ */
 function _sfTrim(l, a, b) { l.inPoint = a; l.outPoint = b; }      // inPoint first (AE 26.5 quirk)
 
 // one solid per filled frame, alpha from a copy of the matte (Luma matte), placed right above the plate
+/**
+ * Silhouette flicker: on the "W"/"B" frames of the pattern the subject is filled solid white/black (a solid
+ * with a Luma track matte from a copy of the matte layer, placed right above the plate); "." frames stay
+ * normal. Background and captions are untouched. Hard-cut to the next shot after the pattern.
+ * @param {CompItem} comp
+ * @param {AVLayer} plate               The shot; the fills go right above it.
+ * @param {AVLayer} matte               Subject matte layer (white = subject); duplicated once per filled frame.
+ * @param {number} tStart               Time of the first pattern symbol (s).
+ * @param {Object} [opts]
+ * @param {string} [opts.pattern="W.BW."]  One symbol per step: W white, B black, anything else = normal frame.
+ * @param {number} [opts.hold=1]        Frames per symbol (use 2 at 50-60 fps).
+ * @returns {AVLayer[]} The fill solids (SHP_SIL_*), one per W/B symbol.
+ */
 function silhouetteFlicker(comp, plate, matte, tStart, opts) {
     var fd = comp.frameDuration;
     var pat = _sfo(opts, "pattern", "W.BW.");
@@ -52,6 +79,18 @@ function silhouetteFlicker(comp, plate, matte, tStart, opts) {
     return made;
 }
 
+/**
+ * Difference burn: an overlay clip (film burn / light leak) in Difference for diffFrames (thermal false-colour
+ * frame), then a second copy in Screen fading 60 -> 0 % opacity over tailFrames.
+ * @param {CompItem} comp
+ * @param {FootageItem} overlayItem     Light-leak / film-burn clip.
+ * @param {number} tStart               Start of the burn (s).
+ * @param {Object} [opts]
+ * @param {number} [opts.diffFrames=5]  Frames in Difference.
+ * @param {number} [opts.tailFrames=8]  Frames of the Screen tail.
+ * @param {number} [opts.srcOffset=0]   Seconds into the overlay clip that land on tStart.
+ * @returns {AVLayer[]} [FX_DIFFBURN, FX_DIFFBURN_TAIL].
+ */
 function differenceBurn(comp, overlayItem, tStart, opts) {
     var fd = comp.frameDuration;
     var nD = _sfo(opts, "diffFrames", 5), nT = _sfo(opts, "tailFrames", 8);

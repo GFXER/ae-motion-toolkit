@@ -14,8 +14,21 @@
 
 if (typeof LBL === "undefined") { var LBL = {CONTROL:1,TEXT:2,ADJ:3,SHAPE:4,LIGHT:5,MATTE:7,VIDEO:8,STILL:9,PRECOMP:10,GUIDE:12,AUDIO:15}; }
 
+/**
+ * Option lookup: o[k] when it is defined, else the default.
+ * @param {Object} [o]  Options object (may be null/undefined).
+ * @param {string} k    Key.
+ * @param {*} d         Default.
+ * @returns {*}
+ */
 function _cwo(o, k, d) { return (o && o[k] !== undefined) ? o[k] : d; }
 
+/**
+ * Card Wipe parameter by English display name; logs when it is missing.
+ * @param {PropertyGroup} fx  The Card Wipe effect.
+ * @param {string} name       Parameter display name.
+ * @returns {Property|null}
+ */
 function _cwp(fx, name) {
     var p = null;
     try { p = fx.property(name); } catch (e) { p = null; }
@@ -23,12 +36,50 @@ function _cwp(fx, name) {
     return p;
 }
 
+/**
+ * Sets a Card Wipe parameter by name; a missing parameter or a failed set is logged, not thrown.
+ * @param {PropertyGroup} fx  The Card Wipe effect.
+ * @param {string} name       Parameter display name.
+ * @param {*} v               Value.
+ * @returns {void}
+ */
 function _cwSet(fx, name, v) { var p = _cwp(fx, name); if (p) { try { p.setValue(v); } catch (e) { $.writeln("cardWipe set " + name + ": " + String(e.message) + " L" + e.line); } } }
 
+/**
+ * Gives every key of a 1D property the same ease (speed 0).
+ * @param {Property} p        Keyed 1D property.
+ * @param {number} inInf      Incoming influence in %.
+ * @param {number} outInf     Outgoing influence in %.
+ * @returns {void}
+ */
 function _cwEase(p, inInf, outInf) {
     for (var k = 1; k <= p.numKeys; k++) p.setTemporalEaseAtKey(k, [new KeyframeEase(0, inInf)], [new KeyframeEase(0, outInf)]);
 }
 
+/**
+ * Card wipe from A to B with stock Card Wipe on A (Back Layer = B): rows/columns set independently (auto 16 x 9
+ * on tall comps, 9 x 12 on wide), Transition Completion 0 -> 100 % and X/Y/Z position + X rotation jitter
+ * 0 -> peak -> 0 over the second part of the move. A is moved above B, B's in point pulled back to tStart
+ * (needs handles), motion blur turned on for A and the comp. Parameters are found by English names.
+ * @param {CompItem} comp
+ * @param {AVLayer} layerA               Outgoing shot (gets the effect).
+ * @param {AVLayer} layerB               Incoming shot (back layer).
+ * @param {number} tStart                Start of the wipe (s).
+ * @param {number} [durFrames]           Length in frames; default round(0.83 s / frame).
+ * @param {Object} [opts]
+ * @param {number} [opts.rows]           Rows; default 16 tall / 9 wide.
+ * @param {number} [opts.cols]           Columns; default 9 tall / 12 wide.
+ * @param {number} [opts.width=40]       Transition Width in %.
+ * @param {number} [opts.axis=1]         Flip Axis menu: 1 X, 2 Y, 3 Random.
+ * @param {number} [opts.dir=3]          Flip Direction menu (3 = Random).
+ * @param {number} [opts.order=3]        Flip Order menu (3 = Top to Bottom).
+ * @param {number} [opts.rand=0.78]      Timing Randomness.
+ * @param {number[]} [opts.jitter=[0.25,0.40,0.67,12.5]]  Peak X, Y, Z jitter and X rotation jitter.
+ * @param {number} [opts.peakFrac=0.5]   0.5 = tutorial bell curve; below 0.5 = front-loaded 1:2 curve and an
+ *                                       earlier jitter peak.
+ * @param {number} [opts.seed=1]         Random Seed.
+ * @returns {PropertyGroup} The Card Wipe effect ("Card Wipe (CW)").
+ */
 function cardWipe(comp, layerA, layerB, tStart, durFrames, opts) {
     var fd = comp.frameDuration;
     var dur = (durFrames || Math.round(0.83 / fd)) * fd;

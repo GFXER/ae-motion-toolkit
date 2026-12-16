@@ -23,7 +23,21 @@
 
 if (typeof LBL === "undefined") { var LBL = {CONTROL:1,TEXT:2,ADJ:3,SHAPE:4,LIGHT:5,MATTE:7,VIDEO:8,STILL:9,PRECOMP:10,GUIDE:12,AUDIO:15}; }
 
+/**
+ * Option lookup: o[k] when it is defined, else the default.
+ * @param {Object} [o]  Options object (may be null/undefined).
+ * @param {string} k    Key.
+ * @param {*} d         Default.
+ * @returns {*}
+ */
 function _fcO(o, k, d) { return (o && o[k] !== undefined) ? o[k] : d; }
+/**
+ * Sets the first parameter found among several names; logs when none exists.
+ * @param {PropertyGroup} fx   The effect.
+ * @param {string[]} names     Candidate display names, tried in order.
+ * @param {*} v                Value.
+ * @returns {boolean} true when a parameter was set.
+ */
 function _fcSet(fx, names, v) {
     for (var i = 0; i < names.length; i++) {
         try { var p = fx.property(names[i]); if (p) { p.setValue(v); return true; } } catch (e) {}
@@ -32,6 +46,26 @@ function _fcSet(fx, names, v) {
     return false;
 }
 
+/**
+ * Flash cut: a copy of the roto'd subject of A (FX_flashcut_silhouette, top of the comp, Screen) is filled
+ * white with a big glow and strobes on single frames before the cut (whole-layer opacity on hold keys, never
+ * Fill opacity), then B lands with a short luma dissolve. Glow: S_Glow (Brightness = glowGain,
+ * Width = glowRadius / 10) or stock Glow (radius, intensity, Screen); with useSapphire false the stock Glow must
+ * exist. The dissolve is S_DissolveLuma on rotoA when Sapphire is used and found, else B's opacity 0 -> 100 over
+ * dissolveFrames (B's in point is pulled back when needed).
+ * @param {CompItem} comp
+ * @param {AVLayer} rotoA                  Roto'd precomp of A (alpha = subject).
+ * @param {AVLayer} layerB                 Incoming shot, starting at tCut.
+ * @param {number} tCut                    Cut time (s).
+ * @param {Object} [opts]
+ * @param {number[]} [opts.pattern]        Flash frames relative to tCut, ascending; default [-6, -2], at 50+ fps
+ *                                         [-12, -11, -4, -3] (2 f flashes).
+ * @param {number} [opts.glowRadius]       Glow radius in px; default 0.26 * comp.height.
+ * @param {number} [opts.glowGain=1.6]     Glow brightness / intensity.
+ * @param {number} [opts.dissolveFrames=3] Luma dissolve length; 0 = hard cut.
+ * @param {boolean} [opts.useSapphire=true] Try S_Glow and S_DissolveLuma first.
+ * @returns {AVLayer} The silhouette layer.
+ */
 function cFlashCut(comp, rotoA, layerB, tCut, opts) {
     var fd = comp.frameDuration;
     var fps = Math.round(1 / fd);

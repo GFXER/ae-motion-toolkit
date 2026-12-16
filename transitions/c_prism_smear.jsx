@@ -24,11 +24,32 @@
 
 if (typeof LBL === "undefined") { var LBL = {CONTROL:1,TEXT:2,ADJ:3,SHAPE:4,LIGHT:5,MATTE:7,VIDEO:8,STILL:9,PRECOMP:10,GUIDE:12,AUDIO:15}; }
 
+/**
+ * Option lookup: o[k] when it is defined, else the default.
+ * @param {Object} [o]  Options object (may be null/undefined).
+ * @param {string} k    Key.
+ * @param {*} d         Default.
+ * @returns {*}
+ */
 function _psO(o, k, d) { return (o && o[k] !== undefined) ? o[k] : d; }
+/**
+ * Returns the first parameter found among several names; logs when none exists.
+ * @param {PropertyGroup} fx   The effect.
+ * @param {string[]} names     Candidate display names, tried in order.
+ * @returns {Property|null}
+ */
 function _psP(fx, names) {
     for (var i = 0; i < names.length; i++) { try { var p = fx.property(names[i]); if (p) return p; } catch (e) {} }
     $.writeln("cPrismSmear: none of params found: " + names.join("/")); return null;
 }
+/**
+ * Gives every key the same ease (speed 0), one KeyframeEase per dimension (one for spatial properties);
+ * failures are ignored.
+ * @param {Property} p        Keyed property.
+ * @param {number} outInf     Outgoing influence in %.
+ * @param {number} inInf      Incoming influence in %.
+ * @returns {void}
+ */
 function _psEase(p, outInf, inInf) {
     for (var k = 1; k <= p.numKeys; k++) {
         var d = p.value instanceof Array ? p.value.length : 1;
@@ -40,6 +61,24 @@ function _psEase(p, outInf, inInf) {
     }
 }
 
+/**
+ * Prism smear on a cut: one adjustment layer (ADJ_prism_smear, top of the comp) over [tCut - inFrames,
+ * tCut + outFrames] with Echo (0 -> 8 -> 0 echoes, Maximum, decay 0.78), S_PrismLens (amount spikes on the cut,
+ * skipped without Sapphire), Directional Blur (0 -> length -> 0) and an Exposure flash (+1.2 one frame before
+ * the cut). Effects that can't be added are logged and skipped. Optional 1 f blue-tinted negative right before
+ * the cut (ADJ_prism_invert). The default 8 in / 4 out is a snap on purpose; use outFrames = 2 * inFrames
+ * for the house 1:2 feel.
+ * @param {CompItem} comp
+ * @param {number} tCut                  Cut time (s).
+ * @param {Object} [opts]
+ * @param {number} [opts.inFrames=8]     Smear build on A, in frames.
+ * @param {number} [opts.outFrames=4]    Settle on B, in frames.
+ * @param {number} [opts.angle=90]       Directional Blur direction (90 = horizontal smear).
+ * @param {number} [opts.length]         Peak blur length in px; default 0.09 * comp.width.
+ * @param {boolean} [opts.flash=true]    Exposure flash into the cut.
+ * @param {boolean} [opts.invertFrame=true]  Add the 1 f tinted negative.
+ * @returns {AVLayer} The smear adjustment layer.
+ */
 function cPrismSmear(comp, tCut, opts) {
     var fd = comp.frameDuration;
     var nIn = _psO(opts, "inFrames", 8), nOut = _psO(opts, "outFrames", 4);

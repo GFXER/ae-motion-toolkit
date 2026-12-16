@@ -18,8 +18,18 @@
 - JSDoc headers for the other eleven top-level files in `effects/` (`expensive_finish.jsx` to `visualizer_3d.jsx`,
   91 functions), so every function in `effects/` now has one. The big ones, `swapCompare()` and `eyeFlicker()`,
   list each column / frame field. Menu indices that were never checked in AE are marked as unverified.
+- JSDoc headers for twelve of the older files in `transitions/` (`a_blur_flash.jsx` to `timeremap_warp.jsx`,
+  49 functions): options with defaults, units, return values, the layer and precomp names each one creates, and
+  which shot needs handles. The remaining transition files come next.
 
 ### Fixed
+
+- `blurFlash()` put its layer start and blur keys `frames * peakFrac` frames before the cut without rounding. With
+  the default 5 f at 30 fps that is 2.5 f, so the layer started between frames and the ramp was uneven; any
+  `peakFrac` other than 0.5 did the same. The frames before the cut are now rounded and kept between 1 and
+  `frames - 2`, so the peak always sits on the cut inside the layer. 25 fps and 60 fps defaults are unchanged.
+- `datamoshInsert()` set the frame-rate interpretation (`opts.fps`) after placing and trimming the layer, so the
+  start, in and out points were worked out on the old interpretation. It is now set right after the import.
 
 - `_v3lcd()` in `effects/visualizer_3d.jsx` set the grid colour as Grid parameter 8. That index is Feather > Width,
   because Feather is a group, so the call threw and the grey line colour was never applied (the grid stayed white).

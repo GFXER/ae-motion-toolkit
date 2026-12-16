@@ -26,8 +26,24 @@
 
 if (typeof LBL === "undefined") { var LBL = {CONTROL:1,TEXT:2,ADJ:3,SHAPE:4,LIGHT:5,MATTE:7,VIDEO:8,STILL:9,PRECOMP:10,GUIDE:12,AUDIO:15}; }
 
+/**
+ * "#RRGGBB" to an AE colour array.
+ * @param {string} h  Hex colour with the leading "#".
+ * @returns {number[]} [r, g, b] in 0-1.
+ */
 function _fiHex(h) { return [parseInt(h.substr(1, 2), 16) / 255, parseInt(h.substr(3, 2), 16) / 255, parseInt(h.substr(5, 2), 16) / 255]; }
 
+/**
+ * Full-comp solid trimmed to [a, b]: an adjustment layer (white, ADJ label) or a coloured solid (LIGHT label).
+ * inPoint is set before outPoint (AE 26.5).
+ * @param {CompItem} comp
+ * @param {string} name        Layer name.
+ * @param {number} a           In point (s).
+ * @param {number} b           Out point (s).
+ * @param {boolean} adjust     true = adjustment layer.
+ * @param {number[]} [col]     Solid colour 0-1; default white.
+ * @returns {AVLayer}
+ */
 function _fiLayer(comp, name, a, b, adjust, col) {
     var l = comp.layers.addSolid(col || [1, 1, 1], name, comp.width, comp.height, comp.pixelAspect, comp.duration);
     if (adjust) { l.adjustmentLayer = true; l.label = LBL.ADJ; } else { l.label = LBL.LIGHT; }
@@ -35,6 +51,17 @@ function _fiLayer(comp, name, a, b, adjust, col) {
     return l;
 }
 
+/**
+ * Single-frame cut inserts, one layer each, held for whole frames (no eases):
+ * "I" invert (ADJ_INV_n), "U" ultramarine ghost (Tint #05021A -> #3B2BFF + Exposure +0.6, ADJ_BLUE_n),
+ * "K" black gap (SHP_BLACK_n), "W" white overexposure (Exposure +4 then +1.5 on hold keys, ADJ_WHITE_n),
+ * "R" dark red frame #7A0A1E (SHP_RED_n). An unknown kind adds nothing; an error on one insert is logged and
+ * the rest still run.
+ * @param {CompItem} comp
+ * @param {Array.<Array>} list  Entries [t, kind, frames]: t = start in seconds, kind = "I"|"U"|"K"|"W"|"R",
+ *                              frames = length (default 1).
+ * @returns {AVLayer[]} The layers made, in list order.
+ */
 function flickerInserts(comp, list) {
     var fd = comp.frameDuration, out = [];
     for (var n = 0; n < list.length; n++) {
@@ -69,6 +96,15 @@ function flickerInserts(comp, list) {
     return out;
 }
 
+/**
+ * Old-TV switch-off over 6 frames from t: the picture squashes to a thin line (Transform Scale Height 100 -> 2 %
+ * in 2 f), holds, then collapses sideways (Scale Width 100 -> 0 from f3 to f4), with a glow on the line.
+ * Glow is stock Glow (intensity 2, radius 30 * width / 1080) or, when that is missing, a restrained S_Glow.
+ * Keep the comp background black: the area outside the line shows it.
+ * @param {CompItem} comp
+ * @param {number} t  Start time in seconds.
+ * @returns {AVLayer} The adjustment layer (ADJ_CRT_OFF).
+ */
 function crtOff(comp, t) {
     var fd = comp.frameDuration;
     var l = _fiLayer(comp, "ADJ_CRT_OFF", t, t + 6 * fd, true);

@@ -25,11 +25,33 @@
 
 if (typeof LBL === "undefined") { var LBL = {CONTROL:1,TEXT:2,ADJ:3,SHAPE:4,LIGHT:5,MATTE:7,VIDEO:8,STILL:9,PRECOMP:10,GUIDE:12,AUDIO:15}; }
 
+/**
+ * Option lookup: o[k] when it is defined, else the default.
+ * @param {Object} [o]  Options object (may be null/undefined).
+ * @param {string} k    Key.
+ * @param {*} d         Default.
+ * @returns {*}
+ */
 function _sfO(o, k, d) { return (o && o[k] !== undefined) ? o[k] : d; }
+/**
+ * Sets an effect parameter by name; a missing parameter or a failed set is logged, not thrown.
+ * @param {PropertyGroup} fx  The effect.
+ * @param {string} name       Parameter display name.
+ * @param {*} v               Value.
+ * @returns {void}
+ */
 function _sfSet(fx, name, v) {
     try { var p = fx.property(name); if (p) p.setValue(v); else $.writeln("cScanFlash: no param " + name); }
     catch (e) { $.writeln("cScanFlash " + name + ": " + String(e.message) + " L" + e.line); }
 }
+/**
+ * Gives layer a track matte: setTrackMatte (AE 23+), else moves the matte right above it and sets the legacy
+ * trackMatteType (Alpha, or Alpha Inverted when asked).
+ * @param {AVLayer} layer             Layer to be matted.
+ * @param {AVLayer} matte             Matte layer.
+ * @param {TrackMatteType} type       Matte type.
+ * @returns {void}
+ */
 function _sfMatte(layer, matte, type) {               // AE 23+: setTrackMatte; older: trackMatteType
     try { layer.setTrackMatte(matte, type); return; } catch (e) {}
     matte.moveBefore(layer);
@@ -37,6 +59,21 @@ function _sfMatte(layer, matte, type) {               // AE 23+: setTrackMatte; 
 }
 
 // builds a bars comp: n white bars, each starting startStep*k frames later, lasting len frames (len<=0 -> to end)
+/**
+ * Builds a bars precomp (comp size, nFrames long): n white full-width bars stacked over the frame, bar k starting
+ * k * startStep frames in (bottom bar first when bottomUp), plus a Fast Box Blur adjustment layer (3 iterations).
+ * With firstLen > 0 the first bar lasts firstLen frames and the later bars start after it (INVERT variant).
+ * @param {string} name          Precomp name.
+ * @param {CompItem} comp        Main comp (size, frame rate).
+ * @param {number} nFrames       Precomp length in frames.
+ * @param {number} n             Number of bars.
+ * @param {number} startStep     Frames between bar starts.
+ * @param {number} firstLen      Length of the first bar in frames; 0 = same as the others.
+ * @param {number} len           Bar length in frames; 0 or less = to the end of the precomp.
+ * @param {number} blurPx        Box blur radius in px.
+ * @param {boolean} bottomUp     true = first bar at the bottom.
+ * @returns {CompItem}
+ */
 function _sfBars(name, comp, nFrames, n, startStep, firstLen, len, blurPx, bottomUp) {
     var fd = comp.frameDuration;
     var c = app.project.items.addComp(name, comp.width, comp.height, 1, nFrames * fd, 1 / fd);
@@ -65,6 +102,24 @@ function _sfBars(name, comp, nFrames, n, startStep, firstLen, len, blurPx, botto
     return c;
 }
 
+/**
+ * Scan flash: B (a roto'd subject precomp) is revealed bar by bar through PC_SCANFLASH_MATTE; inside the subject
+ * a white band scans across in Screen (PC_SCANFLASH_SCAN) while an Invert + Tritone + Glow adjustment, limited by
+ * PC_SCANFLASH_INVERT, turns it into a blue negative. Frame counts are scaled from the 25 fps tutorial
+ * (8 f at 25 fps -> 19 f at 60 fps), blur by comp height / 1920. Glow is stock Glow, else a restrained S_Glow.
+ * Adds three precomps to the project and a duplicate of subjectLayer as the band's matte.
+ * @param {CompItem} comp
+ * @param {AVLayer} subjectLayer        Roto'd precomp of B (alpha = subject).
+ * @param {number} tStart               Start time (s).
+ * @param {Object} [opts]
+ * @param {number} [opts.frames]        Total length in frames; default round(8 * fps / 25).
+ * @param {number} [opts.bars=4]        Number of bars.
+ * @param {number} [opts.blur=20]       Box blur radius at 1920 px height.
+ * @param {number[][]} [opts.tri]       Tritone [highlights, midtones, shadows] as RGB 0-1; default blueish.
+ * @param {number} [opts.glow=0.1]      Glow intensity (stock Glow only).
+ * @param {boolean} [opts.bottomUp=true] Bars start at the bottom.
+ * @returns {{matte: AVLayer, scan: AVLayer, invert: AVLayer}} Bar matte layer, scan band layer, invert adjustment.
+ */
 function cScanFlash(comp, subjectLayer, tStart, opts) {
     var fd = comp.frameDuration;
     var fpsScale = (1 / fd) / 25;
