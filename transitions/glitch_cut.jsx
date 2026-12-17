@@ -40,21 +40,52 @@
 //   label      label colour index of the adjustment layer (default 3 = Aqua)
 // Returns {A, B, fx, copies, tIn, tCut, tOut, nOut, nIn, stepF}. copies = the RGB layers, top to bottom per shot.
 
+/**
+ * Option lookup: o[k] when it is set (not undefined or null), else the default.
+ * @param {Object} [o]  Options object (may be null/undefined).
+ * @param {string} k    Key.
+ * @param {*} d         Default.
+ * @returns {*}
+ */
 function _gcOpt(o, k, d) { return (o && o[k] !== undefined && o[k] !== null) ? o[k] : d; }
 
 // AE 26.5: setting inPoint can drag outPoint along; set in, then restore out
+/**
+ * Sets inPoint, then restores outPoint if AE dragged it along (AE 26.5).
+ * @param {AVLayer} L
+ * @param {number} t  Comp seconds.
+ * @returns {void}
+ */
 function _gcSetIn(L, t) {
     var o = L.outPoint;
     L.inPoint = t;
     if (Math.abs(L.outPoint - o) > 0.0001 && o > t) L.outPoint = o;
 }
 
+/**
+ * Speed-0 ease on the key nearest to t (one ease per side: 1D properties only).
+ * @param {Property} p
+ * @param {number} t       Comp seconds.
+ * @param {number} inInf   In influence %.
+ * @param {number} outInf  Out influence %.
+ * @returns {void}
+ */
 function _gcEase(p, t, inInf, outInf) {
     var k = p.nearestKeyIndex(t);
     p.setTemporalEaseAtKey(k, [new KeyframeEase(0, inInf)], [new KeyframeEase(0, outInf)]);
 }
 
 // 0 -> v on the cut -> 0: slow gather, short rounded top, long settle (90 % tail)
+/**
+ * 0 at tIn -> v on the cut -> 0 at tOut: 70 % out of the start (slow gather), 20 % both sides of the top
+ * (short rounded peak), 90 % into the end (long settle).
+ * @param {Property} p    1D property.
+ * @param {number} tIn    Comp seconds.
+ * @param {number} tCut   Comp seconds.
+ * @param {number} tOut   Comp seconds.
+ * @param {number} v      Peak value.
+ * @returns {void}
+ */
 function _gcSpike(p, tIn, tCut, tOut, v) {
     p.setValueAtTime(tIn, 0);
     p.setValueAtTime(tCut, v);
@@ -64,6 +95,14 @@ function _gcSpike(p, tIn, tCut, tOut, v) {
     _gcEase(p, tOut, 90, 33);
 }
 
+/**
+ * Adds an effect by match name, renames it and returns it (fetched after the add); throws a readable error if
+ * AE refuses the effect.
+ * @param {AVLayer} L
+ * @param {string} mn    Effect match name.
+ * @param {string} name  New effect name (expressions refer to it).
+ * @returns {PropertyGroup}
+ */
 function _gcAdd(L, mn, name) {
     var P = L.property("ADBE Effect Parade");
     try { P.addProperty(mn); } catch (e) { throw new Error("glitchCut: could not add " + mn + " to " + L.name); }
@@ -72,17 +111,48 @@ function _gcAdd(L, mn, name) {
     return fx;
 }
 
+/**
+ * Number rounded to 4 decimals as a string, for writing into expressions.
+ * @param {number} x
+ * @returns {string}
+ */
 function _gcR(x) { return String(Math.round(x * 10000) / 10000); }
+/**
+ * Double-quoted, escaped JS string literal for an expression.
+ * @param {string} s
+ * @returns {string}
+ */
 function _gcQ(s) { return '"' + String(s).replace(/\\/g, "\\\\").replace(/"/g, '\\"') + '"'; }
 
 // seeded random line for an expression: a new value every `stepF` frames (counted in whole frames, so the jumps
 // stay on the frame grid at any rate; a rounded step in seconds drifts by a frame every few steps)
+/**
+ * Expression line that seeds random() with a new value every stepF frames (counted in whole frames, so the jumps
+ * stay on the frame grid at any rate), offset by k.
+ * @param {number} stepF  Frames between jumps.
+ * @param {number} k      Seed offset (separates the random streams).
+ * @returns {string}
+ */
 function _gcSeed(stepF, k) { return "seedRandom(Math.floor(time/thisComp.frameDuration/" + stepF + "+0.001)+" + k + ",true);"; }
 
 // Shift Channels menu: 1 Alpha, 2 Red, 3 Green, 4 Blue, ... 11 Off
 var _GC_KEEP = { R: [2, 11, 11], G: [11, 3, 11], B: [11, 11, 4] };
 
 // three channel copies of L for [t0, t1], stacked R, B, G directly above L; returns [R, B, G]. step is in frames.
+/**
+ * RGB split copies of a shot for [t0, t1]: three duplicates with Shift Channels keeping only R, G or B; the
+ * G copy is Normal, R and B are Add with an Offset expression that pushes them right / left by
+ * px * TR Amount * random(0.6, 1) (corrected for the layer's scale). Stacked R, B, G directly above L;
+ * L itself is not changed.
+ * @param {AVLayer} L          Shot (already trimmed to its side of the cut).
+ * @param {number} t0          Copy start, comp seconds.
+ * @param {number} t1          Copy end, comp seconds.
+ * @param {string} ctrlName    Name of the adjustment layer that holds "TR Amount".
+ * @param {number} px          Split at the peak, comp px.
+ * @param {number} step        Frames between random jumps.
+ * @param {number} seed        Seed offset.
+ * @returns {AVLayer[]} [R, B, G] copies, top to bottom.
+ */
 function _gcSplit(L, t0, t1, ctrlName, px, step, seed) {
     var make = function (ch) {
         var d = L.duplicate();
@@ -108,6 +178,30 @@ function _gcSplit(L, t0, t1, ctrlName, px, step, seed) {
     return [r, b, g];
 }
 
+/**
+ * Glitch hit on a hard cut. A "TR Amount" slider on a new adjustment layer goes 0 -> 100 on the cut -> 0 on the
+ * 1:2 rule (nOut frames before, 2 * nOut after); a square Wave Warp (slice tear, shove follows Amount squared,
+ * random jumps every step frames), an optional exposure kick and per-shot RGB split copies all read it. A is
+ * trimmed to end on the cut and B to start on it; throws if either has no media for its side, if the window does
+ * not fit in the comp, or if A and B are the same layer. tCut is snapped to a frame.
+ * @param {CompItem} comp
+ * @param {AVLayer} layerA                 Outgoing shot (needs media from tCut - n to tCut).
+ * @param {AVLayer} layerB                 Incoming shot (needs media from tCut to tCut + 2n).
+ * @param {number} tCut                    Cut time in comp seconds.
+ * @param {Object} [opts]                  Pixel values are at 1080 wide and scale with the comp width.
+ * @param {number} [opts.n=15]             Frames before the cut at 60 fps (settle = 2n), min 1 out / 2 in.
+ * @param {number} [opts.split=24]         RGB split px each side at the peak (0 = no copies).
+ * @param {number} [opts.slices=60]        Slice shove px at the peak (0 = no Wave Warp).
+ * @param {number[]} [opts.band]           [min, max] band height px; default [40, 220].
+ * @param {number} [opts.step=4]           Frames between random jumps at 60 fps, min 1.
+ * @param {number} [opts.exposure=0.4]     Exposure kick in stops at the peak (0 = off).
+ * @param {number} [opts.seed=0]           Added to every random seed.
+ * @param {string} [opts.name]             Adjustment layer name; default "ADJ_TR_glitch_<cut frame>".
+ * @param {number} [opts.label=3]          Label colour index of the adjustment layer.
+ * @param {boolean} [opts.scaleFps=true]   false = n and step are in comp frames.
+ * @returns {{A: AVLayer, B: AVLayer, fx: AVLayer, copies: AVLayer[], tIn: number, tCut: number, tOut: number,
+ *          nOut: number, nIn: number, stepF: number}} copies = the RGB layers, top to bottom per shot.
+ */
 function glitchCut(comp, layerA, layerB, tCut, opts) {
     if (!comp || !layerA || !layerB) throw new Error("glitchCut: needs a comp, shot A and shot B");
     if (layerA === layerB) throw new Error("glitchCut: A and B are the same layer");

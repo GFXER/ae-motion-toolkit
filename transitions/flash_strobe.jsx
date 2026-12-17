@@ -42,23 +42,58 @@ if (typeof LBL === "undefined") { var LBL = {CONTROL:1,TEXT:2,ADJ:3,SHAPE:4,LIGH
 
 var FS_MASTER = "CTRL_FLASH";
 
+/**
+ * Option lookup: o[k] when it is set (not undefined or null), else the default.
+ * @param {Object} [o]  Options object (may be null/undefined).
+ * @param {string} k    Key.
+ * @param {*} d         Default.
+ * @returns {*}
+ */
 function _fsOpt(o, k, d) { return (o && o[k] !== undefined && o[k] !== null) ? o[k] : d; }
 
 // frames given at 50 fps -> frames at the comp rate (min 1)
+/**
+ * Frames given at 50 fps -> whole frames at the comp rate, min 1 (as given when opts.scaleFps === false).
+ * @param {CompItem} comp
+ * @param {number} f50     Frames at 50 fps.
+ * @param {Object} [opts]
+ * @returns {number}
+ */
 function _fsFr(comp, f50, opts) {
     if (_fsOpt(opts, "scaleFps", true) === false) return Math.max(1, Math.round(f50));
     return Math.max(1, Math.round(f50 * (1 / comp.frameDuration) / 50));
 }
 
 // snap a time to the start of its frame
+/**
+ * Rounds a time to the nearest frame start.
+ * @param {CompItem} comp
+ * @param {number} t  Comp seconds.
+ * @returns {number}
+ */
 function _fsSnap(comp, t) { var fd = comp.frameDuration; return Math.round(t / fd) * fd; }
 
+/**
+ * Trims a layer to [tIn, tOut] (startTime 0; inPoint first, clamped at 0, then outPoint).
+ * @param {AVLayer} L
+ * @param {number} tIn   Comp seconds.
+ * @param {number} tOut  Comp seconds.
+ * @returns {void}
+ */
 function _fsPlace(L, tIn, tOut) {
     L.startTime = 0;
     L.inPoint = Math.max(0, tIn);          // AE 26.5: set inPoint first, then outPoint
     L.outPoint = tOut;
 }
 
+/**
+ * New adjustment layer (label ADJ) trimmed to [tIn, tOut].
+ * @param {CompItem} comp
+ * @param {string} name
+ * @param {number} tIn   Comp seconds.
+ * @param {number} tOut  Comp seconds.
+ * @returns {AVLayer}
+ */
 function _fsAdj(comp, name, tIn, tOut) {
     var L = comp.layers.addSolid([1, 1, 1], name, comp.width, comp.height, comp.pixelAspect, comp.duration);
     L.adjustmentLayer = true;
@@ -68,6 +103,15 @@ function _fsAdj(comp, name, tIn, tOut) {
 }
 
 // instant-on decay: linear out of the first key (full speed at once), long ease into the last
+/**
+ * Instant-on decay: v0 at t0 with a linear out (full speed at once) -> v1 at t1 with an 85 % ease in.
+ * @param {Property} p   1D property (Opacity, Exposure).
+ * @param {number} t0
+ * @param {number} v0
+ * @param {number} t1
+ * @param {number} v1
+ * @returns {void}
+ */
 function _fsDecay(p, t0, v0, t1, v1) {
     p.setValueAtTime(t0, v0);
     p.setValueAtTime(t1, v1);
@@ -77,6 +121,14 @@ function _fsDecay(p, t0, v0, t1, v1) {
     p.setTemporalEaseAtKey(k1, [new KeyframeEase(0, 85)], [new KeyframeEase(0, 33)]);
 }
 
+/**
+ * Scales an opacity by the FLASH MASTER slider (expression value * slider / 100) when the CTRL_FLASH null exists
+ * and opts.master is not false; otherwise does nothing.
+ * @param {CompItem} comp
+ * @param {Property} opacity
+ * @param {Object} [opts]
+ * @returns {void}
+ */
 function _fsLinkMaster(comp, opacity, opts) {
     if (_fsOpt(opts, "master", true) === false) return;
     var m = comp.layers.byName(FS_MASTER);
@@ -85,6 +137,12 @@ function _fsLinkMaster(comp, opacity, opts) {
 }
 
 // CTRL null with a FLASH MASTER slider (100 = as built). Returns the existing one if it is already there.
+/**
+ * Disabled CTRL_FLASH null with a "FLASH MASTER" slider at 100. Flashes made after it are linked to the slider.
+ * Returns the existing null if the comp has one.
+ * @param {CompItem} comp
+ * @returns {AVLayer}
+ */
 function flashMaster(comp) {
     var m = comp.layers.byName(FS_MASTER);
     if (m) return m;
@@ -98,6 +156,23 @@ function flashMaster(comp) {
     return m;
 }
 
+/**
+ * Camera flash: a colour solid in Add (or Screen) at amt on its first frame, decaying to 0 over `decay` frames
+ * (linear start, long eased tail), optionally with an exposure kick adjustment layer on the same curve
+ * placed under the flash. t is snapped to a frame.
+ * @param {CompItem} comp
+ * @param {number} t                     Flash time in comp seconds.
+ * @param {Object} [opts]
+ * @param {number} [opts.amt=90]         Opacity % on the first frame.
+ * @param {number} [opts.decay=7]        Decay in frames at 50 fps (scaled, min 1).
+ * @param {number[]} [opts.color]        Solid colour, 0-1 RGB; default white.
+ * @param {string} [opts.mode="add"]     "add" or "screen".
+ * @param {number} [opts.kick=0]         Exposure kick in stops (0 = none).
+ * @param {string} [opts.name]           Layer name; default "FX_FLASH <frame>".
+ * @param {boolean} [opts.master=true]   Link to the FLASH MASTER slider when it exists.
+ * @param {boolean} [opts.scaleFps=true] false = decay is in comp frames.
+ * @returns {AVLayer|AVLayer[]} The flash solid, or [flash, kick layer] when kick > 0.
+ */
 function cameraFlash(comp, t, opts) {
     var fd = comp.frameDuration;
     var t0 = _fsSnap(comp, t);
@@ -126,6 +201,18 @@ function cameraFlash(comp, t, opts) {
     return W;
 }
 
+/**
+ * Two flashes `gap` frames apart: the first at amt, the second at amt * second. Other options pass through to
+ * cameraFlash (the names are fixed to "FX_FLASH pair A/B").
+ * @param {CompItem} comp
+ * @param {number} t                   First flash time in comp seconds.
+ * @param {Object} [opts]
+ * @param {number} [opts.gap=3]        Frames at 50 fps between the flashes (scaled, min 1).
+ * @param {number} [opts.amt=80]       First flash %.
+ * @param {number} [opts.second=0.7]   Second flash strength as a factor of amt.
+ * @param {number} [opts.decay=5]      Decay frames at 50 fps for both.
+ * @returns {Array} [first, second]; each is what cameraFlash returns.
+ */
 function flashPair(comp, t, opts) {
     var fd = comp.frameDuration;
     var gap = _fsFr(comp, _fsOpt(opts, "gap", 3), opts);
@@ -140,6 +227,24 @@ function flashPair(comp, t, opts) {
     return [a, b];
 }
 
+/**
+ * Strobe over nFrames comp frames from t (snapped): a 1-frame hit every `every` frames. kind "neg" = adjustment
+ * layer with Invert + Tint 100 % (desaturate) + Brightness & Contrast; kind "white" = 1-frame camera flashes,
+ * each 9 points softer (min 10 %). Hits are at least 2 frames apart so there is a clean frame between them.
+ * Throws on an unknown kind.
+ * @param {CompItem} comp
+ * @param {number} t                     Start time in comp seconds.
+ * @param {number} nFrames               Length of the strobe in comp frames.
+ * @param {Object} [opts]
+ * @param {string} [opts.kind="neg"]     "neg" or "white".
+ * @param {number} [opts.every=2]        Frames at 50 fps between hits (scaled, min 2 at the comp rate).
+ * @param {number} [opts.contrast=45]    Brightness & Contrast contrast (neg).
+ * @param {number} [opts.amt=85]         First strobe % (white).
+ * @param {string} [opts.name="FX_STROBE"]  Base layer name; each hit adds " neg +<f>" or " white +<f>".
+ * @param {boolean} [opts.master=true]   white: link to the FLASH MASTER slider when it exists.
+ * @param {boolean} [opts.scaleFps=true] false = every is in comp frames.
+ * @returns {Array} One entry per hit: the neg adjustment layer, or what cameraFlash returns.
+ */
 function negStrobe(comp, t, nFrames, opts) {
     var fd = comp.frameDuration;
     var t0 = _fsSnap(comp, t);
@@ -171,6 +276,19 @@ function negStrobe(comp, t, nFrames, opts) {
     return out;
 }
 
+/**
+ * Invert accent on a cut. "prelap": Invert adjustment layer for `pre` frames before the cut, then one more
+ * inverted frame after B's first clean frame. "oncut": 2 inverted frames starting on the cut. tCut is snapped.
+ * Throws on an unknown mode.
+ * @param {CompItem} comp
+ * @param {number} tCut                    Cut time in comp seconds.
+ * @param {Object} [opts]
+ * @param {string} [opts.mode="prelap"]    "prelap" or "oncut".
+ * @param {number} [opts.pre=3]            prelap: frames before the cut at 50 fps (scaled, min 1).
+ * @param {string} [opts.name="ADJ_INVERT"]  Layer name (prelap adds " pre" / " post").
+ * @param {boolean} [opts.scaleFps=true]   false = pre is in comp frames.
+ * @returns {AVLayer[]} [pre, post] for prelap, [layer] for oncut.
+ */
 function invertPrelap(comp, tCut, opts) {
     var fd = comp.frameDuration;
     var tc = _fsSnap(comp, tCut);

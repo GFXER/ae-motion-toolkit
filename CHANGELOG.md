@@ -21,6 +21,10 @@
 - JSDoc headers for twelve of the older files in `transitions/` (`a_blur_flash.jsx` to `timeremap_warp.jsx`,
   49 functions): options with defaults, units, return values, the layer and precomp names each one creates, and
   which shot needs handles. The remaining transition files come next.
+- JSDoc headers for five more `transitions/` files (`3d_slide_transition.jsx`, `checker_wipe.jsx`,
+  `distort_transition.jsx`, `flash_strobe.jsx`, `glitch_cut.jsx`, 47 functions): option defaults, the frame rate
+  each frame count is given at (30, 50 or 60 fps) and how it scales, which layers each call makes or trims, and
+  when it throws instead of logging. No code changes.
 
 ### Fixed
 

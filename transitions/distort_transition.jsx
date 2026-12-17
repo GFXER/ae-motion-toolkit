@@ -39,8 +39,21 @@
 //   label      layer label colour index (default 3 = Aqua, adjustment)
 // Returns the adjustment layer. Throws if a stock effect is missing (they ship with AE).
 
+/**
+ * Option lookup: o[k] when it is set (not undefined or null), else the default.
+ * @param {Object} [o]  Options object (may be null/undefined).
+ * @param {string} k    Key.
+ * @param {*} d         Default.
+ * @returns {*}
+ */
 function _dtOpt(o, k, d) { return (o && o[k] !== undefined && o[k] !== null) ? o[k] : d; }
 
+/**
+ * Number of KeyframeEase entries a property wants: 1 for spatial properties, else the length of its value
+ * (1 for numbers).
+ * @param {Property} p
+ * @returns {number}
+ */
 function _dtDims(p) {
     var spatial = (p.propertyValueType === PropertyValueType.TwoD_SPATIAL || p.propertyValueType === PropertyValueType.ThreeD_SPATIAL);
     if (spatial) return 1;
@@ -48,6 +61,14 @@ function _dtDims(p) {
     return (v instanceof Array) ? v.length : 1;
 }
 
+/**
+ * Sets speed-0 ease on one key.
+ * @param {Property} p
+ * @param {number} k       Key index.
+ * @param {number} inInf   In influence %.
+ * @param {number} outInf  Out influence %.
+ * @returns {void}
+ */
 function _dtEaseKey(p, k, inInf, outInf) {
     var dims = _dtDims(p), a = [], b = [];
     for (var d = 0; d < dims; d++) { a.push(new KeyframeEase(0, inInf)); b.push(new KeyframeEase(0, outInf)); }
@@ -55,6 +76,16 @@ function _dtEaseKey(p, k, inInf, outInf) {
 }
 
 // base -> peak (on the cut, linear corner) -> base
+/**
+ * base at t0 -> peak on the cut (linear corner key) -> base at t1; eased out of the first key, into the last.
+ * @param {Property} p
+ * @param {Object} tm      Timing from distortTransition: {t0, tCut, t1} in comp seconds.
+ * @param {number} base    Resting value.
+ * @param {number} peak    Value on the cut.
+ * @param {number} oi      Out influence % on the first key.
+ * @param {number} si      In (settle) influence % on the last key.
+ * @returns {void}
+ */
 function _dtSpike(p, tm, base, peak, oi, si) {
     p.setValueAtTime(tm.t0, base);
     p.setValueAtTime(tm.tCut, peak);
@@ -67,6 +98,19 @@ function _dtSpike(p, tm, base, peak, oi, si) {
 
 // a -> b just before the cut, c on the cut -> d. The segment between the two cut keys is one tick long
 // (a hidden 1 ms ramp), so the value jumps exactly on the edit and both sides stay eased.
+/**
+ * a at t0 -> b just before the cut, c on the cut -> d at t1. The two cut keys are one tick apart
+ * (min(1 ms, frame / 4), linear), so the value jumps exactly on the edit while both sides stay eased.
+ * @param {Property} p
+ * @param {Object} tm  Timing from distortTransition: {t0, tCut, t1} in comp seconds, fd = frame duration.
+ * @param {number} a   Start value (shot A).
+ * @param {number} b   Value arriving at the cut (A side).
+ * @param {number} c   Value on the cut (B side).
+ * @param {number} d   End value (shot B).
+ * @param {number} oi  Out influence % on the first key.
+ * @param {number} si  In (settle) influence % on the last key.
+ * @returns {void}
+ */
 function _dtJump(p, tm, a, b, c, d, oi, si) {
     var tick = Math.min(0.001, tm.fd / 4);
     p.setValueAtTime(tm.t0, a);
@@ -79,6 +123,13 @@ function _dtJump(p, tm, a, b, c, d, oi, si) {
     _dtEaseKey(p, k3, si, 33);
 }
 
+/**
+ * Sets an effect property by display name; throws if the effect has no such property.
+ * @param {PropertyGroup} fx  Effect.
+ * @param {string} name       Property name, e.g. "Output Width".
+ * @param {*} v               Value.
+ * @returns {Property}
+ */
 function _dtSet(fx, name, v) {
     var p = fx.property(name);
     if (!p) throw new Error("distort_transition: '" + fx.matchName + "' has no property '" + name + "'");
@@ -86,6 +137,33 @@ function _dtSet(fx, name, v) {
     return p;
 }
 
+/**
+ * Lens-warp transition through a hard cut on one adjustment layer (ADJ_TR_distort, [t0 - 1 f, t1 + 1 f]):
+ * Motion Tile -> Transform (scale and rotation jump on the cut without a direction flip, shutter 300) ->
+ * Optics Compensation FOV spike -> Turbulent Displace amount spike (evolution by expression) -> CC Radial Fast
+ * Blur spike. Peaks sit on the cut; timing is the 1:2 rule (n frames out, 2n settle). Stock effects only.
+ * Comp motion blur must be on to see the Transform shutter.
+ * @param {CompItem} comp
+ * @param {number} tCut                  Cut time in comp seconds.
+ * @param {Object} [opts]
+ * @param {number} [opts.n=15]           Out frames at 60 fps (settle = 2n), scaled to the comp rate, min 2.
+ * @param {boolean} [opts.scaleFps=true] false = n is in comp frames.
+ * @param {number} [opts.strength=1]     Multiplier on every peak (0.5-0.7 subtle, 1.3 aggressive).
+ * @param {number} [opts.scale=116]      Transform scale peak %.
+ * @param {number} [opts.rot=5]          Rotation in degrees each side of the cut (negative = counter-clockwise, 0 = off).
+ * @param {number} [opts.fov=70]         Optics Compensation FOV peak (0 = off).
+ * @param {number} [opts.displace=50]    Turbulent Displace amount peak (0 = off).
+ * @param {number} [opts.size=100]       Turbulent Displace size at 2160 wide (scaled to the comp width).
+ * @param {number} [opts.evoSpeed=720]   Turbulent Displace evolution, degrees per second.
+ * @param {number} [opts.blur=18]        CC Radial Fast Blur amount peak (0 = off).
+ * @param {number} [opts.tile=300]       Motion Tile output % (0 = no Motion Tile; keep scale/rot small then).
+ * @param {number} [opts.shutter=300]    Transform shutter angle.
+ * @param {number} [opts.outInf=82]      Out influence % on the first key.
+ * @param {number} [opts.settleInf=94]   In influence % on the last key.
+ * @param {string} [opts.name="ADJ_TR_distort"]  Layer name.
+ * @param {number} [opts.label=3]        Label colour index.
+ * @returns {AVLayer} The adjustment layer. Throws if a stock effect property is missing.
+ */
 function distortTransition(comp, tCut, opts) {
     var fd = comp.frameDuration;
     var n = _dtOpt(opts, "n", 15);

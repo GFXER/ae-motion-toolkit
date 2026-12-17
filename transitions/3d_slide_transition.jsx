@@ -36,10 +36,28 @@
 
 if (typeof LBL === "undefined") { var LBL = {CONTROL:1,TEXT:2,ADJ:3,SHAPE:4,LIGHT:5,MATTE:7,VIDEO:8,STILL:9,PRECOMP:10,GUIDE:12,AUDIO:15}; }
 
+/**
+ * Option lookup: o[k] when it is set (not undefined or null), else the default.
+ * @param {Object} [o]  Options object (may be null/undefined).
+ * @param {string} k    Key.
+ * @param {*} d         Default.
+ * @returns {*}
+ */
 function _s3o(o, k, d) { return (o && o[k] !== undefined && o[k] !== null) ? o[k] : d; }
+/**
+ * Writes "[slide3d] m" to the ExtendScript console; never throws.
+ * @param {string} m  Message.
+ * @returns {void}
+ */
 function _s3log(m) { try { $.writeln("[slide3d] " + m); } catch (e) {} }
 
 // number of ease entries a property wants
+/**
+ * Number of KeyframeEase entries a property wants: 1 for OneD and spatial (Position), 2 for TwoD, 3 for ThreeD
+ * (Scale), 1 for anything else.
+ * @param {Property} prop
+ * @returns {number}
+ */
 function _s3dim(prop) {
     var vt = prop.propertyValueType;
     if (vt === PropertyValueType.TwoD_SPATIAL || vt === PropertyValueType.ThreeD_SPATIAL || vt === PropertyValueType.OneD) return 1;
@@ -47,14 +65,34 @@ function _s3dim(prop) {
     if (vt === PropertyValueType.ThreeD) return 3;
     return 1;
 }
+/**
+ * Array of n identical KeyframeEase objects.
+ * @param {number} n      Count (from _s3dim).
+ * @param {number} speed  Speed in property units per second.
+ * @param {number} inf    Influence in % (0.1-100).
+ * @returns {KeyframeEase[]}
+ */
 function _s3arr(n, speed, inf) { var a = [], q; for (q = 0; q < n; q++) a.push(new KeyframeEase(speed, inf)); return a; }
 
 // distance between two values (scalar or array) -> used for the peak speed along the path
+/**
+ * Distance between two values: |b - a| for numbers, Euclidean length for arrays.
+ * @param {number|number[]} a
+ * @param {number|number[]} b  Same shape as a.
+ * @returns {number}
+ */
 function _s3dist(a, b) {
     if (!(a instanceof Array)) return Math.abs(b - a);
     var s = 0, q; for (q = 0; q < a.length; q++) s += (b[q] - a[q]) * (b[q] - a[q]);
     return Math.sqrt(s);
 }
+/**
+ * Linear interpolation a + (b - a) * f, per component for arrays.
+ * @param {number|number[]} a
+ * @param {number|number[]} b  Same shape as a.
+ * @param {number} f           Fraction, 0 = a, 1 = b.
+ * @returns {number|number[]}
+ */
 function _s3lerp(a, b, f) {
     if (!(a instanceof Array)) return a + (b - a) * f;
     var r = [], q; for (q = 0; q < a.length; q++) r.push(a[q] + (b[q] - a[q]) * f);
@@ -63,6 +101,22 @@ function _s3lerp(a, b, f) {
 
 // 3 keys: t0 (speed 0) -> t1 (peak, value at 1/3) -> t2 (speed 0). N : 2N spacing = house 1:2 rule.
 // Peak speed = 2x the average speed of either half (both halves have the same average speed).
+/**
+ * Three-key 1:2 move: v0 at t0 (speed 0) -> the value 1/3 of the way at t1 (peak speed, continuous ease on both
+ * sides) -> v2 at t2 (speed 0). Peak speed = 2x the average speed of the move, so both halves keep the same
+ * average speed. Spatial keys get straight (zero) tangents, no auto-bezier, no roving. Non-spatial arrays
+ * (Scale) get a per-component peak speed. Ease errors are logged, not thrown.
+ * @param {Property} prop    Position, Scale or any 1D property.
+ * @param {number} t0        Start time, comp seconds (N frames before t1).
+ * @param {number} t1        Peak time (the beat).
+ * @param {number} t2        End time (2N frames after t1).
+ * @param {number|number[]} v0  Start value.
+ * @param {number|number[]} v2  End value.
+ * @param {number} outInf    Out influence % on the first key.
+ * @param {number} midInf    Influence % on both sides of the peak key.
+ * @param {number} inInf     In influence % on the last key.
+ * @returns {void}
+ */
 function _s3spike(prop, t0, t1, t2, v0, v2, outInf, midInf, inInf) {
     var frac = (t1 - t0) / (t2 - t0);
     var v1 = _s3lerp(v0, v2, frac);
@@ -97,6 +151,18 @@ function _s3spike(prop, t0, t1, t2, v0, v2, outInf, midInf, inInf) {
 }
 
 // two keys with a plain ease (opacity / blur): out-influence on the first, in-influence on the second
+/**
+ * Two keys v0 at t0 -> v1 at t1, speed 0 at both ends; outInf on the first key, inInf on the second.
+ * Ease errors are logged, not thrown.
+ * @param {Property} prop
+ * @param {number} t0          Comp seconds.
+ * @param {number} t1          Comp seconds.
+ * @param {number|number[]} v0
+ * @param {number|number[]} v1
+ * @param {number} outInf      Out influence % on the first key.
+ * @param {number} inInf       In influence % on the second key.
+ * @returns {void}
+ */
 function _s3ease2(prop, t0, t1, v0, v1, outInf, inInf) {
     prop.setValueAtTime(t0, v0); prop.setValueAtTime(t1, v1);
     var k0 = prop.nearestKeyIndex(t0), k1 = prop.nearestKeyIndex(t1), n = _s3dim(prop);
@@ -104,6 +170,12 @@ function _s3ease2(prop, t0, t1, v0, v1, outInf, inInf) {
           prop.setTemporalEaseAtKey(k1, _s3arr(n, 0, inInf), _s3arr(n, 0, 33)); } catch (e) { _s3log("ease2: " + String(e.message) + " L" + e.line); }
 }
 
+/**
+ * Disabled 3D null for the rig: label CONTROL, anchor at its centre [50, 50, 0], position at the comp centre.
+ * @param {CompItem} comp
+ * @param {string} name  Layer name.
+ * @returns {AVLayer}
+ */
 function _s3null(comp, name) {
     var N = comp.layers.addNull(comp.duration);
     N.name = name; N.label = LBL.CONTROL; N.threeDLayer = true; N.enabled = false;
@@ -114,6 +186,12 @@ function _s3null(comp, name) {
 }
 
 // Motion Tile on a base layer (add the effect first, then fetch its props: §7)
+/**
+ * Adds Motion Tile to a base layer: output width and height = out %, mirror edges on. Errors are logged.
+ * @param {AVLayer} L
+ * @param {number} out  Output Width/Height in %.
+ * @returns {void}
+ */
 function _s3tile(L, out) {
     try {
         var fx = L.property("ADBE Effect Parade").addProperty("ADBE Tile");
@@ -126,6 +204,35 @@ function _s3tile(L, out) {
 
 var _S3_COUNT = 0;
 
+/**
+ * 3D slide through a beat: B waits one gap above (dir 1) or below (dir -1) A and deeper in Z; a master
+ * CTRL null slides the stack one gap so B lands full frame while B's own CTRL null comes forward to Z 0
+ * (B grows to full size), all on the 1:2 curve with the peak speed on t. A's base layer fades out
+ * (100 -> 0, t - N to t + fadeEndN * N), Motion Tile goes on both base layers, A's roto subject gets a
+ * focus-shift box blur, an ADJ_ layer with CC Force Motion Blur covers [t - 2N, t + 3N]. Layers are made 3D,
+ * parented and given motion blur; they are not trimmed and must cover [t - N, t + 2N].
+ * Chained calls (layerA already in a rig) reuse the old rig's top master as ctrlA. Errors are logged, not thrown.
+ * @param {CompItem} comp
+ * @param {AVLayer} layerA            Outgoing shot (base layer).
+ * @param {AVLayer} layerB            Incoming shot.
+ * @param {number} t                  Beat time in comp seconds (peak speed).
+ * @param {Object} [params]
+ * @param {number} [params.N]         Frames accelerating out; default round(fps / 4) (15 at 60 fps). Settle = 2N.
+ * @param {AVLayer} [params.fgA=null]       Roto'd duplicate of A (subject), kept on top and blurred.
+ * @param {AVLayer} [params.fgAMatte=null]  Its separate matte layer, if any.
+ * @param {number} [params.dir=1]     1 = content slides down (B waits above), -1 = slides up.
+ * @param {number} [params.gapK=1]    Vertical gap in comp heights.
+ * @param {number} [params.depthK=0.37]  B's start Z depth in comp widths.
+ * @param {number} [params.tileOut=200]  Motion Tile output %.
+ * @param {number} [params.blurMax=5]    fgA Fast Box Blur radius at t, px at 1080 wide (scaled).
+ * @param {number} [params.outInf=75]    Out influence % on the first key.
+ * @param {number} [params.midInf=20]    Influence % around the peak key.
+ * @param {number} [params.inInf=80]     In influence % on the last key.
+ * @param {number} [params.fadeEndN=1]   A's opacity reaches 0 at t + fadeEndN * N frames.
+ * @param {boolean} [params.forceMB=true]  Add the CC Force Motion Blur adjustment layer.
+ * @returns {{master: AVLayer, ctrlA: AVLayer, ctrlB: AVLayer, adj: AVLayer}} Rig nulls and the MB layer
+ *          (fields stay null if the build failed or forceMB is false).
+ */
 function slide3dTransition(comp, layerA, layerB, t, params) {
     var p = params || {};
     var fps = comp.frameRate, W = comp.width, H = comp.height, k;
@@ -213,6 +320,19 @@ function slide3dTransition(comp, layerA, layerB, t, params) {
 // Optional: bake a speed ramp around the beat into Time Remap (tutorial: 3 time-remap moves per clip,
 // fastest exactly on the marker). Rate = slow outside, rises over N frames to `fast` at t, decays over 2N.
 // srcStart = source time at layer.inPoint (default: current Time Remap value there).
+/**
+ * Bakes a speed ramp around the beat into Time Remap (removes existing remap keys): rate = slow outside the window,
+ * smoothstep up to fast over N frames before t, back down over 2N after. Linear keys, one per frame inside the
+ * window. Source time is clamped to the source end (logged when the ramp runs past it). Errors are logged.
+ * @param {AVLayer} layer
+ * @param {number} t                   Beat time in comp seconds (fastest point).
+ * @param {number} N                   Frames of ramp-up (ramp-down = 2N).
+ * @param {Object} [opts]
+ * @param {number} [opts.slow=0.6]     Playback rate outside the window.
+ * @param {number} [opts.fast=2.6]     Playback rate at t.
+ * @param {number} [opts.srcStart]     Source time at layer.inPoint, seconds; default the current Time Remap value there.
+ * @returns {void}
+ */
 function slide3dSpeedRamp(layer, t, N, opts) {
     try {
         var comp = layer.containingComp, fps = comp.frameRate, dt = 1 / fps;

@@ -34,16 +34,45 @@ if (typeof LBL === "undefined") { var LBL = {CONTROL:1,TEXT:2,ADJ:3,SHAPE:4,LIGH
 
 var CW_COUNT = 0;
 
+/**
+ * Option lookup: o[k] when it is defined, else the default.
+ * @param {Object} [o]  Options object (may be null/undefined).
+ * @param {string} k    Key.
+ * @param {*} d         Default.
+ * @returns {*}
+ */
 function _cwOpt(o, k, d) { return (o && o[k] !== undefined) ? o[k] : d; }
 
+/**
+ * Frames given at 30 fps -> whole frames at the comp rate, min 1 (as given when opts.scaleFps === false).
+ * @param {CompItem} comp
+ * @param {number} f30     Frames at 30 fps.
+ * @param {Object} [opts]
+ * @returns {number}
+ */
 function _cwFr(comp, f30, opts) {
     if (_cwOpt(opts, "scaleFps", true) === false) return Math.max(1, Math.round(f30));
     return Math.max(1, Math.round(f30 * (1 / comp.frameDuration) / 30));
 }
 
+/**
+ * Rounds a time to the nearest frame start.
+ * @param {CompItem} comp
+ * @param {number} t  Comp seconds.
+ * @returns {number}
+ */
 function _cwSnap(comp, t) { var fd = comp.frameDuration; return Math.round(t / fd) * fd; }
 
 // one filled square shape layer centred on (x, y)
+/**
+ * One filled square shape layer (SHP_CHK, label SHAPE) centred on (x, y), anchor at the square's centre.
+ * @param {CompItem} C     The checker precomp.
+ * @param {number} size    Side in px.
+ * @param {number[]} col   Fill colour, 0-1 RGB.
+ * @param {number} x       Centre x in px.
+ * @param {number} y       Centre y in px.
+ * @returns {ShapeLayer}
+ */
 function _cwTile(C, size, col, x, y) {
     var L = C.layers.addShape();
     L.name = "SHP_CHK";
@@ -59,6 +88,18 @@ function _cwTile(C, size, col, x, y) {
 }
 
 // two keys with ease: kind 1 = ease-out (fast start, long settle), kind 2 = ease-in (slow start, fast end)
+/**
+ * Two eased keys v0 at t0 -> v1 at t1. kind 1 = ease-out (10 % out of the first key, 85 % into the second:
+ * fast start, long settle); kind 2 = ease-in (80 % / 10 %: slow start, fast end). The ease count follows the
+ * property type (Scale is ThreeD even on a 2D layer).
+ * @param {Property} p
+ * @param {number} t0          Precomp seconds.
+ * @param {number} t1          Precomp seconds.
+ * @param {number|number[]} v0
+ * @param {number|number[]} v1
+ * @param {number} kind        1 or 2.
+ * @returns {void}
+ */
 function _cwKeys(p, t0, t1, v0, v1, kind) {
     p.setValueAtTime(t0, v0);
     p.setValueAtTime(t1, v1);
@@ -72,6 +113,27 @@ function _cwKeys(p, t0, t1, v0, v1, kind) {
     p.setTemporalEaseAtKey(k1, e1, e1);
 }
 
+/**
+ * Checkerboard tile wipe: square tiles spin in (scale 0 -> 100, rotation -90 -> 0) along a diagonal wave until
+ * the frame is covered on the cut, then spin out (100 -> 0, 0 -> 90) in the same order. Each tile animates over
+ * 45 % of a wave, delayed by its diagonal position (up to 55 %) plus 18 % for odd tiles. Tiles alternate two
+ * colours with a sparse accent. Builds a new precomp (cut + 2 f handles + two waves) and places it so its cut
+ * lands on tCut (snapped to a frame).
+ * @param {CompItem} comp
+ * @param {number} tCut                    Cut time in comp seconds.
+ * @param {Object} [opts]
+ * @param {number} [opts.n=16]             Frames per wave at 30 fps (scaled to the comp rate unless scaleFps === false).
+ * @param {number} [opts.cell=135]         Tile size in px at 1080 wide (scaled to the comp width).
+ * @param {number[]} [opts.a]              Odd-tile colour, 0-1 RGB; default [0.07, 0.07, 0.07].
+ * @param {number[]} [opts.b]              Even-tile colour; default [0.95, 0.94, 0.92].
+ * @param {number[]|null} [opts.accent]    Accent colour, default [0.89, 0.12, 0.12]; null = two colours only.
+ * @param {number} [opts.accentEvery=23]   One accent tile per this many.
+ * @param {string} [opts.dir="tl"]         Corner the wave starts from: "tl", "tr", "bl" or "br".
+ * @param {string} [opts.name]             Precomp name; default "CHECKER_<count>". The layer is "PC_<name>".
+ * @param {FolderItem} [opts.folder]       Project folder for the precomp (default: root).
+ * @param {boolean} [opts.scaleFps=true]   false = use n as frames at the comp rate.
+ * @returns {AVLayer} The precomp layer (label PRECOMP).
+ */
 function checkerWipe(comp, tCut, opts) {
     CW_COUNT++;
     var fd = comp.frameDuration;
