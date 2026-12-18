@@ -34,19 +34,50 @@ if (typeof LBL === "undefined") { var LBL = {CONTROL:1,TEXT:2,ADJ:3,SHAPE:4,LIGH
 
 var GR_COUNT = 0;
 
+/**
+ * Option lookup: o[k] when it is set (not undefined or null), else the default.
+ * @param {Object} [o]
+ * @param {string} k
+ * @param {*} d
+ * @returns {*}
+ */
 function _grOpt(o, k, d) { return (o && o[k] !== undefined && o[k] !== null) ? o[k] : d; }
 
 // frames given at 30 fps -> seconds in this comp, whole frames, at least 1 frame
+/**
+ * Frames given at 30 fps -> seconds in this comp, rounded to whole frames, at least 1 frame.
+ * @param {CompItem} comp
+ * @param {number} f30   Frames at 30 fps.
+ * @returns {number}     Seconds.
+ */
 function _grT(comp, f30) {
     var fps = 1 / comp.frameDuration;
     return Math.max(1, Math.round(f30 * fps / 30)) * comp.frameDuration;
 }
 
+/**
+ * Rounds a time to the nearest frame start.
+ * @param {CompItem} comp
+ * @param {number} t   Comp seconds.
+ * @returns {number}
+ */
 function _grSnap(comp, t) { var fd = comp.frameDuration; return Math.round(t / fd) * fd; }
 
+/**
+ * Transform property by match name.
+ * @param {Layer} L
+ * @param {string} mn   e.g. "ADBE Position".
+ * @returns {Property}
+ */
 function _grTP(L, mn) { return L.property("ADBE Transform Group").property(mn); }
 
 // AE 26.5: setting inPoint can drag the out point with it; put it back
+/**
+ * Sets a layer's in point and puts the out point back if AE dragged it along (AE 26.5 behaviour).
+ * @param {Layer} L
+ * @param {number} t    New in point, seconds in the layer's comp.
+ * @returns {Layer}     L.
+ */
 function _grIn(L, t) { var o = L.outPoint; L.inPoint = t; if (Math.abs(L.outPoint - o) > 0.0001 && o > t) L.outPoint = o; return L; }
 
 /**
@@ -66,6 +97,11 @@ function grOrder(kind, seed) {
     return [4, 1, 5, 7, 3, 2, 8, 6, 0];
 }
 
+/**
+ * Number of KeyframeEase entries a property takes: 1 for spatial and 1D properties, else 2 or 3.
+ * @param {Property} p
+ * @returns {number}
+ */
 function _grDims(p) {
     var t = p.propertyValueType;
     if (t === PropertyValueType.TwoD_SPATIAL || t === PropertyValueType.ThreeD_SPATIAL) return 1;
@@ -75,6 +111,15 @@ function _grDims(p) {
 }
 
 // keys [[t, v], ...]; mode "lin" | "out" (expo-out) | "in" (expo-in) | "smooth" (out 30 / in 90)
+/**
+ * Sets keys [[t, v], ...] and eases them. "lin" = linear keys; "out" = expo-out (0.1 % out, 100 % in);
+ * "in" = expo-in (100 % out, 0.1 % in); "smooth" = 30 % out / 90 % in; anything else 33/33. First and last key
+ * get 33 % on their outer side. 3D spatial keys get straight (zero) spatial tangents.
+ * @param {Property} p
+ * @param {Array<Array>} keys   [[time, value], ...], times in the property's comp seconds.
+ * @param {string} mode         "lin" | "out" | "in" | "smooth".
+ * @returns {Property}          p.
+ */
 function _grAnim(p, keys, mode) {
     var i, k, n = _grDims(p), e0, e1, q, inf;
     for (i = 0; i < keys.length; i++) p.setValueAtTime(keys[i][0], keys[i][1]);
@@ -102,6 +147,13 @@ function _grAnim(p, keys, mode) {
 }
 
 // a plain comp-size precomp with untouched transforms can be reused as is; anything else is precomposed
+/**
+ * True when L is a comp-size precomp with no effects, masks, time remap, stretch, 3D, transform keys, centred
+ * anchor/position, 100 % scale, 0 rotation and full opacity, so its source can be reused as is.
+ * @param {CompItem} comp
+ * @param {AVLayer} L
+ * @returns {boolean}
+ */
 function _grIsPlain(comp, L) {
     try {
         if (!(L.source instanceof CompItem)) return false;
@@ -118,6 +170,14 @@ function _grIsPlain(comp, L) {
     } catch (e) { return false; }
 }
 
+/**
+ * Returns L if it is plain (see _grIsPlain), else precomposes it with all attributes into "PC_<name>" (VID_/PC_/IMG_
+ * prefix dropped), restores its in/out points, labels it PRECOMP and gives the inner layer 1 s / 2 s of extra
+ * head/tail where the media allows.
+ * @param {CompItem} comp
+ * @param {AVLayer} L
+ * @returns {AVLayer}   L or the new precomp layer at the same index.
+ */
 function _grAsComp(comp, L) {
     if (_grIsPlain(comp, L)) return L;
     var idx = L.index, inP = L.inPoint, outP = L.outPoint;

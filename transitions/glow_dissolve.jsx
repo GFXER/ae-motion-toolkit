@@ -48,9 +48,22 @@
 //   label       label colour index of the transition layer (default 9 = Green)
 // Returns {A, B, fx, dip, glow, engine, tIn, tCut, tOut, nOut, nIn}.
 
+/**
+ * Option lookup: o[k] when it is set (not undefined or null), else the default.
+ * @param {Object} [o]  Options object (may be null/undefined).
+ * @param {string} k    Key.
+ * @param {*} d         Default.
+ * @returns {*}
+ */
 function _gdOpt(o, k, d) { return (o && o[k] !== undefined && o[k] !== null) ? o[k] : d; }
 
 // AE 26.5: setting inPoint can drag outPoint along; set in, then restore out
+/**
+ * Sets a layer's in point and puts the out point back if AE dragged it along (AE 26.5 behaviour).
+ * @param {AVLayer} L
+ * @param {number} t  New in point, comp seconds.
+ * @returns {void}
+ */
 function _gdSetIn(L, t) {
     var o = L.outPoint;
     L.inPoint = t;
@@ -58,12 +71,31 @@ function _gdSetIn(L, t) {
 }
 
 // 1D temporal ease on the key nearest t (speed 0 on every key: all keys are turning points or ends)
+/**
+ * Speed-0 temporal ease on the key nearest t (one ease per side, so 1D properties only).
+ * @param {Property} p
+ * @param {number} t        Key time, comp seconds.
+ * @param {number} inInf    Incoming influence, %.
+ * @param {number} outInf   Outgoing influence, %.
+ * @returns {void}
+ */
 function _gdEase(p, t, inInf, outInf) {
     var k = p.nearestKeyIndex(t);
     p.setTemporalEaseAtKey(k, [new KeyframeEase(0, inInf)], [new KeyframeEase(0, outInf)]);
 }
 
 // spike 0 -> v on tCut (or tCut..tHold) -> 0 at tOut; slow gather, short rounded top, long settle
+/**
+ * Keys a 1D spike: 0 at tIn -> v at tCut (held to tHold when tHold > tCut) -> 0 at tOut. Slow gather
+ * (70 % out of the first key), short rounded top (20 %), long settle (90 % into the last key).
+ * @param {Property} p      1D property.
+ * @param {number} tIn      Start, comp seconds.
+ * @param {number} tCut     Peak (the cut), comp seconds.
+ * @param {number} tHold    End of the held peak; equal to tCut for no hold.
+ * @param {number} tOut     End, comp seconds.
+ * @param {number} v        Peak value.
+ * @returns {void}
+ */
 function _gdSpike(p, tIn, tCut, tHold, tOut, v) {
     p.setValueAtTime(tIn, 0);
     p.setValueAtTime(tCut, v);
@@ -76,6 +108,14 @@ function _gdSpike(p, tIn, tCut, tHold, tOut, v) {
 }
 
 // first property of an effect whose display name matches re (skips groups), else the given match name
+/**
+ * First value property of an effect whose display name matches re (groups are skipped); falls back to the
+ * given match name when nothing matches.
+ * @param {PropertyGroup} fx
+ * @param {RegExp} re           Tested against each property's display name.
+ * @param {string|null} mn      Fallback match name, or null for none.
+ * @returns {Property|null}     null when neither is found.
+ */
 function _gdProp(fx, re, mn) {
     for (var j = 1; j <= fx.numProperties; j++) {
         var p = fx.property(j);
@@ -85,12 +125,34 @@ function _gdProp(fx, re, mn) {
     return null;
 }
 
+/**
+ * Adds an effect by match name; returns null instead of throwing when it is not installed.
+ * @param {PropertyGroup} P   The layer's Effects group ("ADBE Effect Parade").
+ * @param {string} mn         Effect match name.
+ * @returns {PropertyGroup|null}  The new effect (fetched again by index), or null.
+ */
 function _gdTry(P, mn) {
     try { P.addProperty(mn); } catch (e) { return null; }
     return P.property(P.numProperties);
 }
 
 // adds the bloom effects to L and keys them; returns the engine name actually used
+/**
+ * Adds the bloom effect to L and keys it as a spike on the transition clock. Tries Sapphire S_UltraGlow
+ * ("TR UltraGlow", brightness peak 1.1 x bloom), then stock Glow ("TR Glow", intensity peak 1.5 x bloom), then
+ * the plugin-free bloom (Fast Box Blur "TR Soft Bloom", radius peak width x 0.12 x bloom), depending on engine.
+ * Threshold and width come from opts (defaults 0.45 and 150 px at 1080 wide).
+ * @param {AVLayer} L          Adjustment layer.
+ * @param {string} engine      "auto" | "sapphire" | "stock" | "soft".
+ * @param {Object} [o]         The caller's opts (bloom, threshold, width).
+ * @param {number} tIn         Comp seconds.
+ * @param {number} tCut        Comp seconds.
+ * @param {number} tHold       Comp seconds (= tCut for no hold).
+ * @param {number} tOut        Comp seconds.
+ * @param {number} sk          Size factor, comp width / 1080.
+ * @returns {string}           The engine used: "sapphire", "stock" or "soft".
+ * @throws {Error} engine "sapphire" without S_UltraGlow, or when Fast Box Blur cannot be added.
+ */
 function _gdBloom(L, engine, o, tIn, tCut, tHold, tOut, sk) {
     var P = L.property("ADBE Effect Parade"), bloom = _gdOpt(o, "bloom", 1);
     var thr = _gdOpt(o, "threshold", 0.45), wid = _gdOpt(o, "width", 150) * sk, fx = null, p;
@@ -125,6 +187,17 @@ function _gdBloom(L, engine, o, tIn, tCut, tHold, tOut, sk) {
     return "soft";
 }
 
+/**
+ * Transition clock around the cut. n and hold are frames at 60 fps, scaled to the comp rate unless
+ * opts.scaleFps === false; nOut >= 1, nIn = 2 nOut (>= 2), tCut snapped to a frame.
+ * @param {CompItem} comp
+ * @param {number} tCut        Cut time, comp seconds.
+ * @param {Object} [opts]      n (default 15), hold, scaleFps.
+ * @param {number} defHold     Default hold in frames at 60 fps.
+ * @returns {{fd: number, nOut: number, nIn: number, nHold: number, tCut: number, tIn: number, tHold: number, tOut: number}}
+ *   tIn = tCut - nOut, tHold = tCut + nHold, tOut = tHold + nIn (comp seconds).
+ * @throws {Error} When the transition does not fit inside the comp.
+ */
 function _gdTimes(comp, tCut, opts, defHold) {
     var fd = comp.frameDuration, scale = _gdOpt(opts, "scaleFps", true) !== false;
     var n60 = _gdOpt(opts, "n", 15), h60 = _gdOpt(opts, "hold", defHold);
@@ -139,6 +212,16 @@ function _gdTimes(comp, tCut, opts, defHold) {
     return r;
 }
 
+/**
+ * Comp-size white adjustment layer trimmed to tIn..tOut.
+ * @param {CompItem} comp
+ * @param {string} name
+ * @param {number} label       Label colour index.
+ * @param {number} tIn         In point, comp seconds.
+ * @param {number} tOut        Out point, comp seconds.
+ * @param {Layer} [above]      Layer to place it directly above (default: top of the comp).
+ * @returns {AVLayer}
+ */
 function _gdAdj(comp, name, label, tIn, tOut, above) {
     var L = comp.layers.addSolid([1, 1, 1], name, comp.width, comp.height, comp.pixelAspect, comp.duration);
     L.adjustmentLayer = true;
@@ -149,6 +232,31 @@ function _gdAdj(comp, name, label, tIn, tOut, above) {
     return L;
 }
 
+/**
+ * Glow dissolve: B fades in over A on the 1:2 clock (n frames before the cut, 2n after) while a bloom and an
+ * exposure kick on one adjustment layer spike exactly on the cut. Moves B above A, extends A's out point and
+ * pulls B's in point back for the handles.
+ * @param {CompItem} comp
+ * @param {AVLayer} layerA                  Outgoing shot (needs media until tCut + 2n).
+ * @param {AVLayer} layerB                  Incoming shot (needs media from tCut - n; no opacity keys).
+ * @param {number} tCut                     Cut time, comp seconds (snapped to a frame).
+ * @param {Object} [opts]
+ * @param {number} [opts.n=15]              Frames out before the cut at 60 fps (settle = 2n), scaled unless scaleFps === false.
+ * @param {boolean} [opts.scaleFps=true]
+ * @param {string|boolean} [opts.glow="auto"]  "auto" | "sapphire" | "stock" | "soft" | "none" (false = "none").
+ * @param {number} [opts.bloom=1]           Glow peak, 0..2.
+ * @param {number} [opts.threshold=0.45]    Glow threshold, 0..1.
+ * @param {number} [opts.width=150]         Glow size in px at 1080 wide.
+ * @param {number} [opts.exposure=0.35]     Exposure kick in stops at the peak; 0 = no Exposure effect
+ *                                          (the "soft" engine always gets one, 0.35 when this is 0).
+ * @param {boolean} [opts.moveB=true]       Put B directly above A when it is below.
+ * @param {string} [opts.name="ADJ_TR_glowDissolve"]  Adjustment layer name.
+ * @param {number} [opts.label=9]           Label colour index (9 = Green).
+ * @returns {{A: AVLayer, B: AVLayer, fx: ?AVLayer, dip: null, glow: ?AVLayer, engine: string, tIn: number, tCut: number, tOut: number, nOut: number, nIn: number}}
+ *   fx/glow = the adjustment layer (null with glow "none" and exposure 0); engine = "sapphire" | "stock" | "soft" | "none".
+ * @throws {Error} Missing layers, A === B, B already has opacity keys, missing handles, B below A with moveB false,
+ *   or the transition does not fit in the comp.
+ */
 function glowDissolve(comp, layerA, layerB, tCut, opts) {
     if (!comp || !layerA || !layerB) throw new Error("glowDissolve: needs a comp, shot A and shot B");
     if (layerA === layerB) throw new Error("glowDissolve: A and B are the same layer");
@@ -191,6 +299,30 @@ function glowDissolve(comp, layerA, layerB, tCut, opts) {
     return { A: A, B: B, fx: G, dip: null, glow: G, engine: used, tIn: T.tIn, tCut: T.tCut, tOut: T.tOut, nOut: T.nOut, nIn: T.nIn };
 }
 
+/**
+ * Dip to a colour: a colour solid goes 0 -> 100 % on the cut (optionally held) -> 0 on the 1:2 clock over a hard
+ * cut. When B is given, A is trimmed at the cut and B starts on it. Optional bloom on an adjustment layer above
+ * the solid.
+ * @param {CompItem} comp
+ * @param {AVLayer} layerA                  Outgoing shot (needs media until the cut).
+ * @param {AVLayer} [layerB]                Incoming shot, or null for a dip over A only.
+ * @param {number} tCut                     Cut time, comp seconds (snapped to a frame).
+ * @param {Object} [opts]
+ * @param {number} [opts.n=15]              Frames into the dip at 60 fps (out of it = 2n), scaled unless scaleFps === false.
+ * @param {number} [opts.hold=0]            Frames held at full cover after the cut, at 60 fps.
+ * @param {boolean} [opts.scaleFps=true]
+ * @param {number[]} [opts.color=[1,1,1]]   Dip colour, 0-1 RGB.
+ * @param {string|boolean} [opts.glow="none"]  Bloom engine as in glowDissolve; "none"/false = no bloom.
+ * @param {number} [opts.bloom=1]
+ * @param {number} [opts.threshold=0.45]
+ * @param {number} [opts.width=150]
+ * @param {number} [opts.exposure=0]        Exposure kick in stops (0 = none, except with the "soft" engine).
+ * @param {string} [opts.name="FX_DIP"]     Solid name (the bloom layer is "ADJ_TR_dipGlow").
+ * @param {number} [opts.label=9]           Label colour index.
+ * @returns {{A: AVLayer, B: ?AVLayer, fx: AVLayer, dip: AVLayer, glow: ?AVLayer, engine: string, tIn: number, tCut: number, tOut: number, nOut: number, nIn: number}}
+ *   tOut includes the hold.
+ * @throws {Error} Missing comp/A, A ends before the cut, B has no media at the cut, or the dip does not fit in the comp.
+ */
 function dipToColor(comp, layerA, layerB, tCut, opts) {
     if (!comp || !layerA) throw new Error("dipToColor: needs a comp and shot A");
     var T = _gdTimes(comp, tCut, opts, 0), fd = T.fd, sk = comp.width / 1080;

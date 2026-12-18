@@ -25,8 +25,16 @@
   `distort_transition.jsx`, `flash_strobe.jsx`, `glitch_cut.jsx`, 47 functions): option defaults, the frame rate
   each frame count is given at (30, 50 or 60 fps) and how it scales, which layers each call makes or trims, and
   when it throws instead of logging. No code changes.
+- JSDoc headers for `glow_dissolve.jsx`, `grid_reveal.jsx` (its helpers; the two public functions had them),
+  `liquid_wipe.jsx`, `null_transition.jsx` and `one_two_rule.jsx`, 57 functions: option defaults, which frame rate
+  the frame counts are given at, what each call trims or moves, and when it throws, logs or returns null.
 
 ### Fixed
+
+- `ntKeyBezier1D()` in `transitions/null_transition.jsx` took the absolute value of both key speeds. A falling move,
+  like the documented exit zoom of `blurMoBookend()` (Z Dist 1.0 -> 0.745), got speeds pointing the wrong way, so the
+  curve first went up past the start value and dropped below the end value before settling on it. The speeds now
+  keep the sign of the move. Rising moves are unchanged.
 
 - `blurFlash()` put its layer start and blur keys `frames * peakFrac` frames before the cut without rounding. With
   the default 5 f at 30 fps that is 2.5 f, so the layer started between frames and the ramp was uneven; any

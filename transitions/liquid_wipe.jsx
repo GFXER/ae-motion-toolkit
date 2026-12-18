@@ -62,9 +62,22 @@ if (typeof LBL === "undefined") { var LBL = {CONTROL:1,TEXT:2,ADJ:3,SHAPE:4,LIGH
 var LW_COUNT = 0;
 var LW_MID_INF = 33;
 
+/**
+ * Option lookup: o[k] when it is set (not undefined or null), else the default.
+ * @param {Object} [o]
+ * @param {string} k
+ * @param {*} d
+ * @returns {*}
+ */
 function _lwOpt(o, k, d) { return (o && o[k] !== undefined && o[k] !== null) ? o[k] : d; }
 
 // Copy of opts with defaults filled in for keys the caller left out (the caller's object is not changed).
+/**
+ * Shallow copy of opts with defs filled in for keys that are missing, undefined or null. opts is not changed.
+ * @param {Object} [opts]
+ * @param {Object} defs
+ * @returns {Object}
+ */
 function _lwDefaults(opts, defs) {
     var r = {}, k;
     if (opts) for (k in opts) if (opts.hasOwnProperty(k)) r[k] = opts[k];
@@ -72,6 +85,13 @@ function _lwDefaults(opts, defs) {
     return r;
 }
 
+/**
+ * Effect property by name or match name, throwing a readable error when it is missing.
+ * @param {PropertyGroup} fx
+ * @param {string} name
+ * @returns {Property}
+ * @throws {Error} When fx has no such property.
+ */
 function _lwProp(fx, name) {
     var p = fx.property(name);
     if (!p) throw new Error("liquid_wipe: '" + fx.matchName + "' has no property '" + name + "'");
@@ -79,8 +99,22 @@ function _lwProp(fx, name) {
 }
 
 // Gradient Wipe shows its sliders as 0-100 % but scripting reads and writes them as 0-1.
+/**
+ * Percent (as shown in the Gradient Wipe UI) -> the 0-1 value scripting reads and writes.
+ * @param {number} pct
+ * @returns {number}
+ */
 function _lwPct(pct) { return pct / 100; }
 
+/**
+ * Speed-0 ease on the first (tm.t0) and last (tm.t1) key: oi % out of the first, si % into the last, 33 % on
+ * the outer sides. 1D properties.
+ * @param {Property} p
+ * @param {Object} tm  {t0, t1}, comp seconds.
+ * @param {number} oi   Out influence, %.
+ * @param {number} si   Settle influence, %.
+ * @returns {void}
+ */
 function _lwEaseEnds(p, tm, oi, si) {
     var k0 = p.nearestKeyIndex(tm.t0), k2 = p.nearestKeyIndex(tm.t1);
     p.setTemporalEaseAtKey(k0, [new KeyframeEase(0, 33)], [new KeyframeEase(0, oi)]);
@@ -88,6 +122,18 @@ function _lwEaseEnds(p, tm, oi, si) {
 }
 
 // a -> b (on the cut) -> c, monotonic, one speed through the cut key
+/**
+ * Keys a -> b (on the cut) -> c, monotonic. The cut key gets one signed speed on both sides (33 % influence),
+ * 0.9 x the lower of the two average segment speeds, so the curve never overshoots or reverses.
+ * @param {Property} p    1D property.
+ * @param {Object} tm    {t0, tCut, t1}, comp seconds.
+ * @param {number} a      Value at t0.
+ * @param {number} b      Value on the cut.
+ * @param {number} c      Value at t1.
+ * @param {number} oi     Out influence on the first key, %.
+ * @param {number} si     Settle influence on the last key, %.
+ * @returns {void}
+ */
 function _lwTravel(p, tm, a, b, c, oi, si) {
     p.setValueAtTime(tm.t0, a);
     p.setValueAtTime(tm.tCut, b);
@@ -101,6 +147,15 @@ function _lwTravel(p, tm, a, b, c, oi, si) {
 }
 
 // 0 -> peak (on the cut, linear corner) -> 0
+/**
+ * Keys 0 -> peak (on the cut, linear corner) -> 0 with eased ends.
+ * @param {Property} p    1D property.
+ * @param {Object} tm    {t0, tCut, t1}, comp seconds.
+ * @param {number} peak
+ * @param {number} oi     Out influence on the first key, %.
+ * @param {number} si     Settle influence on the last key, %.
+ * @returns {void}
+ */
 function _lwSpike(p, tm, peak, oi, si) {
     p.setValueAtTime(tm.t0, 0);
     p.setValueAtTime(tm.tCut, peak);
@@ -110,6 +165,15 @@ function _lwSpike(p, tm, peak, oi, si) {
 }
 
 // Trim / extend A and B around the cut. AE clamps in / out points to the footage, so read them back.
+/**
+ * Moves B's in point to tm.t0 and extends A's out point to tm.t1, reads the clamped values back and, if either
+ * layer cannot cover t0..t1, restores both layers and throws.
+ * @param {AVLayer} A
+ * @param {AVLayer} B
+ * @param {Object} tm   {t0, t1, fd}, comp seconds.
+ * @returns {void}
+ * @throws {Error} Not enough footage around the cut (names the short layer).
+ */
 function _lwHandles(A, B, tm) {
     var aIn = A.inPoint, aOut = A.outPoint, bIn = B.inPoint, bOut = B.outPoint, eps = tm.fd / 2;
     B.inPoint = tm.t0;
@@ -126,6 +190,13 @@ function _lwHandles(A, B, tm) {
 
 // Blob origin in comp pixels: opts.origin [x, y] (default the comp centre). Points outside the frame are allowed,
 // e.g. [W / 2, H + 200] for a blob that swells up from below the bottom edge.
+/**
+ * Blob origin in comp pixels: opts.origin [x, y], or the comp centre. Points off frame are allowed.
+ * @param {CompItem} comp
+ * @param {Object} [opts]
+ * @returns {number[]}   [x, y].
+ * @throws {Error} When origin is not an array of two numbers.
+ */
 function _lwOrigin(comp, opts) {
     var o = _lwOpt(opts, "origin", null);
     if (o === null) return [comp.width / 2, comp.height / 2];
@@ -136,11 +207,27 @@ function _lwOrigin(comp, opts) {
 }
 
 // Distance from the origin to the farthest frame corner (the radius the blob needs to cover everything).
+/**
+ * Distance from o to the farthest frame corner (at least 1): the radius a radial ramp needs to cover the frame.
+ * @param {number} W   Comp width.
+ * @param {number} H   Comp height.
+ * @param {number[]} o [x, y].
+ * @returns {number}
+ */
 function _lwReach(W, H, o) {
     var dx = Math.max(o[0], W - o[0]), dy = Math.max(o[1], H - o[1]);
     return Math.max(1, Math.sqrt(dx * dx + dy * dy));
 }
 
+/**
+ * Builds the map precomp ("LIQUID_MAP_<n>" / "BLOB_MAP_<n>" or opts.name): a black -> white Gradient Ramp
+ * (linear for up/down/left/right, white on the side B comes from; radial for "blob") with an evolving Fractal
+ * Noise solid over it at opts.noise %, then adds it to comp as a disabled layer at the bottom ("PC_<map name>").
+ * @param {CompItem} comp
+ * @param {string} dir      "up" | "down" | "left" | "right" | "blob".
+ * @param {Object} [opts]   name, folder, origin, closing, noise, noiseScale, noiseSpeed, seed.
+ * @returns {AVLayer}       The disabled map layer in comp.
+ */
 function _lwMap(comp, dir, opts) {
     var W = comp.width, H = comp.height, D = comp.duration;
     LW_COUNT++;
@@ -188,6 +275,36 @@ function _lwMap(comp, dir, opts) {
     return M;
 }
 
+/**
+ * Liquid gradient wipe: Gradient Wipe on B reads a noisy ramp map (completion 100 % -> 100 x (1 - cover) % on the
+ * cut -> 0 %), and Turbulent Displace spikes on the moving edge. 1:2 timing: n frames before the cut, 2n after.
+ * Trims/extends the handles, moves B above A and adds the map layer at the bottom of the comp.
+ * @param {CompItem} comp
+ * @param {AVLayer} layerA                Outgoing shot (needs media until tCut + 2n).
+ * @param {AVLayer} layerB                Incoming shot (needs media from tCut - n); comp-size works best.
+ * @param {number} tCut                   Cut time, comp seconds (snapped to a frame).
+ * @param {Object} [opts]
+ * @param {number} [opts.n=15]            Frames before the cut at 60 fps (min 2), scaled unless scaleFps === false.
+ * @param {boolean} [opts.scaleFps=true]
+ * @param {string} [opts.dir="up"]        "up" | "down" | "left" | "right" | "blob".
+ * @param {number[]} [opts.origin]        Blob start [x, y] in comp px (default the comp centre).
+ * @param {boolean} [opts.closing=false]  Blob closes in from the edges onto the origin.
+ * @param {number} [opts.cover=0.5]       Share of B in at the cut, 0.1-0.9.
+ * @param {number} [opts.soft=32]         Gradient Wipe softness % (blob 18).
+ * @param {number} [opts.noise=38]        Noise opacity over the ramp % (blob 42; 0 = straight soft edge).
+ * @param {number} [opts.noiseScale=320]  Fractal Noise scale at 2160 wide.
+ * @param {number} [opts.noiseSpeed=160]  Noise evolution, degrees per second.
+ * @param {number} [opts.seed=0]          Noise evolution offset, degrees.
+ * @param {number} [opts.displace=55]     Turbulent Displace amount peak (blob 70; 0 = off).
+ * @param {number} [opts.size=220]        Turbulent Displace size at 2160 wide.
+ * @param {number} [opts.evoSpeed=120]    Displace evolution, degrees per second.
+ * @param {number} [opts.outInf=75]       Out influence on the first key, %.
+ * @param {number} [opts.settleInf=92]    Settle influence on the last key, %.
+ * @param {string} [opts.name]            Map comp name.
+ * @param {FolderItem} [opts.folder]      Folder for the map comp.
+ * @returns {{map: AVLayer, wipe: PropertyGroup, displace: ?PropertyGroup}}  displace is null when off.
+ * @throws {Error} Unknown dir, bad origin, cover outside 0.1-0.9, cut closer than n frames to the comp start, or short handles.
+ */
 function liquidWipe(comp, layerA, layerB, tCut, opts) {
     var dir = _lwOpt(opts, "dir", "up");
     if (dir !== "up" && dir !== "down" && dir !== "left" && dir !== "right" && dir !== "blob") {

@@ -49,9 +49,25 @@ var ONE_TWO_SETTLE_INF = 92;
 var ONE_TWO_MID_INF = 33;          // travel curve: influence on each side of the cut key
 var ONE_TWO_PEAK_MUL = 2.4;        // travel curve: cut speed = average speed x this (house curves 2-3.6x)
 
+/**
+ * Option lookup: o[k] when it is set (not undefined or null), else the default.
+ * @param {Object} [o]
+ * @param {string} k
+ * @param {*} d
+ * @returns {*}
+ */
 function _otOpt(o, k, d) { return (o && o[k] !== undefined && o[k] !== null) ? o[k] : d; }
 
 // Out-frames for a preset name or a number, scaled from 60 fps to the comp rate.
+/**
+ * Out-frames N for a preset ("items" 12, "normal" 15, "big" 20) or a number, given at 60 fps and scaled to the
+ * comp rate (rounded) unless opts.scaleFps === false; at least 2.
+ * @param {CompItem} comp
+ * @param {string|number} preset
+ * @param {Object} [opts]   scaleFps.
+ * @returns {number}        Frames at the comp rate.
+ * @throws {Error} Unknown preset name.
+ */
 function oneTwoFrames(comp, preset, opts) {
     var n = (typeof preset === "number") ? preset : ONE_TWO_PRESETS[preset];
     if (n === undefined) throw new Error("one_two_rule: unknown preset '" + preset + "' (items|normal|big or a number)");
@@ -64,6 +80,15 @@ function oneTwoFrames(comp, preset, opts) {
 }
 
 // Timing of a 1:2 transition around tCut (seconds).
+/**
+ * Timing of a 1:2 transition around tCut. tCut is used as given (not snapped), so pass a frame-aligned time.
+ * @param {CompItem} comp
+ * @param {number} tCut              Cut time, comp seconds.
+ * @param {string|number} preset     See oneTwoFrames.
+ * @param {Object} [opts]            scaleFps.
+ * @returns {{t0: number, tCut: number, t1: number, nOut: number, nIn: number}}
+ *   t0 = tCut - N frames, t1 = tCut + 2N frames (seconds); nOut = N, nIn = 2N.
+ */
 function oneTwoTimes(comp, tCut, preset, opts) {
     var fd = comp.frameDuration;
     var n = oneTwoFrames(comp, preset, opts);
@@ -71,6 +96,11 @@ function oneTwoTimes(comp, tCut, preset, opts) {
 }
 
 // Number of ease entries a property expects (spatial props take a single ease).
+/**
+ * Number of KeyframeEase entries a property takes: 1 for spatial and 1D properties, else the value's length.
+ * @param {Property} p
+ * @returns {number}
+ */
 function _otDims(p) {
     var spatial = (p.propertyValueType === PropertyValueType.TwoD_SPATIAL || p.propertyValueType === PropertyValueType.ThreeD_SPATIAL);
     if (spatial) return 1;
@@ -78,6 +108,13 @@ function _otDims(p) {
     return (v instanceof Array) ? v.length : 1;
 }
 
+/**
+ * dims identical KeyframeEase objects.
+ * @param {number} dims
+ * @param {number} speed
+ * @param {number} inf    Influence, %.
+ * @returns {KeyframeEase[]}
+ */
 function _otEase(dims, speed, inf) {
     var a = [];
     for (var d = 0; d < dims; d++) a.push(new KeyframeEase(speed, inf));
@@ -85,6 +122,21 @@ function _otEase(dims, speed, inf) {
 }
 
 // Spike: base -> peak on the cut -> base. base/peak may be numbers or arrays matching the property.
+/**
+ * Keys a 1:2 spike: base at t0 -> peak on the cut (linear corner) -> base at t1, speed 0 at the ends with
+ * outInf % out of the first key and settleInf % into the last.
+ * @param {Property} prop
+ * @param {number} tCut                     Cut time, comp seconds.
+ * @param {CompItem} comp
+ * @param {string|number} preset            See oneTwoFrames.
+ * @param {number|number[]} base            Matches the property's dimensions.
+ * @param {number|number[]} peak
+ * @param {Object} [opts]
+ * @param {boolean} [opts.scaleFps=true]
+ * @param {number} [opts.outInf=75]         %.
+ * @param {number} [opts.settleInf=92]      %.
+ * @returns {{t0: number, tCut: number, t1: number, nOut: number, nIn: number}}  The timing used.
+ */
 function oneTwoSpike(prop, tCut, comp, preset, base, peak, opts) {
     var tm = oneTwoTimes(comp, tCut, preset, opts);
     prop.setValueAtTime(tm.t0, base);
@@ -104,6 +156,24 @@ function oneTwoSpike(prop, tCut, comp, preset, base, peak, opts) {
 // 1/3 of the distance is covered in the N out-frames, 2/3 in the 2N settle frames, so the average speed is
 // the same on both sides and the explicit cut-key speed keeps the curve smooth (no kink, no sign flip).
 // from/to: numbers for 1-D props, arrays for multi-dim / spatial props.
+/**
+ * Keys a 1:2 travel: from at t0 -> 1/3 of the way on the cut -> to at t1, monotonic. The cut key gets an explicit
+ * speed (average speed x peakMul, signed for 1D, a magnitude along the path for spatial, split per dimension for
+ * other arrays) so the speed peaks on the cut with no kink and no sign flip; spatial cut keys are made continuous.
+ * @param {Property} prop
+ * @param {number} tCut                     Cut time, comp seconds.
+ * @param {CompItem} comp
+ * @param {string|number} preset            See oneTwoFrames.
+ * @param {number|number[]} from
+ * @param {number|number[]} to
+ * @param {Object} [opts]
+ * @param {boolean} [opts.scaleFps=true]
+ * @param {number} [opts.peakMul=2.4]       Cut speed / average speed.
+ * @param {number} [opts.midInf=33]         Influence on each side of the cut key, %.
+ * @param {number} [opts.outInf=75]         %.
+ * @param {number} [opts.settleInf=92]      %.
+ * @returns {{t0: number, tCut: number, t1: number, nOut: number, nIn: number}}  The timing used.
+ */
 function oneTwoTravel(prop, tCut, comp, preset, from, to, opts) {
     var tm = oneTwoTimes(comp, tCut, preset, opts);
     var isArr = (from instanceof Array);
@@ -153,6 +223,28 @@ function oneTwoTravel(prop, tCut, comp, preset, from, to, opts) {
 
 // Full adjustment-layer transition across a cut: Transform punch (+ optional spin/slide),
 // CC Flo Motion, Camera Lens Blur and optional chromatic aberration, all on one 1:2 clock.
+/**
+ * Adjustment layer "ADJ_TR_1x2" (1 f wider than the transition on both sides) with a Transform punch (+ optional
+ * spin and slide), CC Flo Motion, Camera Lens Blur and an optional chromatic-aberration effect, all keyed on one
+ * 1:2 clock. Effects that cannot be added are skipped.
+ * @param {CompItem} comp
+ * @param {number} tCut                     Cut time, comp seconds.
+ * @param {string|number} preset            See oneTwoFrames.
+ * @param {Object} [opts]                   Also passed to the spike/travel helpers (scaleFps, outInf, settleInf, peakMul, midInf).
+ * @param {number} [opts.scale=108]         Transform scale peak, % (100 = no punch).
+ * @param {number} [opts.flo=3]             CC Flo Motion knot amount peak (0 = off).
+ * @param {number[][]} [opts.floKnots]      [[x, y], [x, y]] (default above and below the frame, centred).
+ * @param {number} [opts.blur]              Camera Lens Blur radius peak (default 26 at 2160 wide, scaled; 0 = off).
+ * @param {number} [opts.ca=0]              Chromatic aberration peak (0 = off; needs caMatch).
+ * @param {string} [opts.caMatch=""]        CA effect match name.
+ * @param {number} [opts.caParam=1]         Index of the CA amount property.
+ * @param {number} [opts.spin=0]            Degrees turned through the cut (travel).
+ * @param {number} [opts.slideX=0]          px of travel through the cut.
+ * @param {number} [opts.slideY=0]
+ * @param {number} [opts.shutter=200]       Transform shutter angle.
+ * @param {string} [opts.name="ADJ_TR_1x2"]
+ * @returns {AVLayer}                       The adjustment layer.
+ */
 function oneTwoTransition(comp, tCut, preset, opts) {
     var tm = oneTwoTimes(comp, tCut, preset, opts);
     var fd = comp.frameDuration;

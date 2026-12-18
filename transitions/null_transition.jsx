@@ -26,22 +26,59 @@
 var NT_LBL_CONTROL = (typeof LBL !== "undefined" && LBL.CONTROL) ? LBL.CONTROL : 1;
 var NT_COUNT = 0;
 
+/**
+ * Writes "[null_transition] msg" to the ExtendScript console; never throws.
+ * @param {string} msg
+ * @returns {void}
+ */
 function ntLog(msg) { try { $.writeln("[null_transition] " + msg); } catch (e) {} }
 
 // ---------- 2D similarity transforms: x -> s*R(r)*x + t  (AE: y down, +rot = clockwise) ----------
+/**
+ * Rotates (x, y) by deg degrees in AE screen space (y down, positive = clockwise).
+ * @param {number} deg
+ * @param {number} x
+ * @param {number} y
+ * @returns {number[]}  [x', y'].
+ */
 function ntRot(deg, x, y) {
     var a = deg * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);
     return [x * c - y * s, x * s + y * c];
 }
+/**
+ * Builds a 2D similarity transform x -> s * R(r) * x + t.
+ * @param {number} s    Uniform scale factor (1 = 100 %).
+ * @param {number} r    Rotation, degrees.
+ * @param {number} tx   Translation x, px.
+ * @param {number} ty   Translation y, px.
+ * @returns {{s: number, r: number, tx: number, ty: number}}
+ */
 function ntSim(s, r, tx, ty) { return {s: s, r: r, tx: tx, ty: ty}; }
+/**
+ * Composition A after B (apply B first, then A).
+ * @param {Object} A   Similarity {s, r, tx, ty}, applied second.
+ * @param {Object} B   Similarity {s, r, tx, ty}, applied first.
+ * @returns {{s: number, r: number, tx: number, ty: number}}
+ */
 function ntCompose(A, B) { // A after B
     var bt = ntRot(A.r, B.tx, B.ty);
     return ntSim(A.s * B.s, A.r + B.r, A.s * bt[0] + A.tx, A.s * bt[1] + A.ty);
 }
+/**
+ * Inverse of a similarity transform.
+ * @param {Object} A   Similarity {s, r, tx, ty}; s must not be 0.
+ * @returns {{s: number, r: number, tx: number, ty: number}}
+ */
 function ntInverse(A) {
     var t = ntRot(-A.r, A.tx, A.ty);
     return ntSim(1 / A.s, -A.r, -t[0] / A.s, -t[1] / A.s);
 }
+/**
+ * Layer position [x, y] at time t (pre-expression), whether or not dimensions are separated.
+ * @param {Layer} L
+ * @param {number} t   Comp seconds.
+ * @returns {number[]}
+ */
 function ntPos(L, t) {
     var tr = L.property("ADBE Transform Group"), p = tr.property("ADBE Position");
     if (p.dimensionsSeparated) {
@@ -50,6 +87,13 @@ function ntPos(L, t) {
     var v = p.valueAtTime(t, false); return [v[0], v[1]];
 }
 // local transform of one layer (into its parent's space) at time t
+/**
+ * A layer's own transform (into its parent's space) at time t as a similarity: position, anchor, Z rotation
+ * and the X scale (uniform scale assumed; 3D and Y scale are ignored).
+ * @param {Layer} L
+ * @param {number} t   Comp seconds.
+ * @returns {{s: number, r: number, tx: number, ty: number}}
+ */
 function ntLocalSim(L, t) {
     var tr = L.property("ADBE Transform Group");
     var p = ntPos(L, t);
@@ -60,15 +104,46 @@ function ntLocalSim(L, t) {
     return ntSim(k, r, p[0] - k * ra[0], p[1] - k * ra[1]);
 }
 // world transform (walks the parent chain; `stopAt` is treated as identity)
+/**
+ * World transform of L at time t, walking up the parent chain (at most 32 levels); stopAt and everything above
+ * it are treated as identity.
+ * @param {Layer} L
+ * @param {number} t          Comp seconds.
+ * @param {Layer} [stopAt]
+ * @returns {{s: number, r: number, tx: number, ty: number}}
+ */
 function ntWorldSim(L, t, stopAt) {
     var M = ntLocalSim(L, t), P = L.parent, guard = 0;
     while (P && P !== stopAt && guard < 32) { M = ntCompose(ntLocalSim(P, t), M); P = P.parent; guard++; }
     return M;
 }
+/**
+ * Wraps an angle into (-180, 180].
+ * @param {number} d   Degrees.
+ * @returns {number}
+ */
 function ntWrapDeg(d) { while (d > 180) d -= 360; while (d <= -180) d += 360; return d; }
 
 // ---------- easing ----------
+/**
+ * n identical KeyframeEase objects.
+ * @param {number} n
+ * @param {number} speed
+ * @param {number} infl   Influence, %.
+ * @returns {KeyframeEase[]}
+ */
 function ntEaseArr(n, speed, infl) { var a = [], q; for (q = 0; q < n; q++) a.push(new KeyframeEase(speed, infl)); return a; }
+/**
+ * Sets in/out temporal ease on key k, trying 3, then 2, then 1 ease entries until AE accepts one (Scale wants 3
+ * even on a 2D layer; spatial and 1D properties want 1). Logs when all fail.
+ * @param {Property} prop
+ * @param {number} k        Key index.
+ * @param {number} inSpd
+ * @param {number} inInf    %.
+ * @param {number} outSpd
+ * @param {number} outInf   %.
+ * @returns {boolean}       true when an ease was set.
+ */
 function ntSetEase(prop, k, inSpd, inInf, outSpd, outInf) {
     var dims = [3, 2, 1], d;                     // Scale needs 3 on 2D layers, spatial/1D props need 1
     for (d = 0; d < dims.length; d++) {
@@ -78,6 +153,17 @@ function ntSetEase(prop, k, inSpd, inInf, outSpd, outInf) {
     ntLog("ease failed on " + prop.name + " key " + k); return false;
 }
 // two-key move with tutorial S-curve: speed 0 both ends, influence `infl` (50 = handles meet in the middle)
+/**
+ * Two-key move v0 at t0 -> v1 at t1, Bezier, speed 0 at both keys with the same influence on every side
+ * (50 = the tutorial's "handles meet in the middle" S-curve).
+ * @param {Property} prop
+ * @param {number} t0             Comp seconds.
+ * @param {number|number[]} v0
+ * @param {number} t1             Comp seconds.
+ * @param {number|number[]} v1
+ * @param {number} infl           Influence, %.
+ * @returns {void}
+ */
 function ntKey2(prop, t0, v0, t1, v1, infl) {
     var k0 = prop.addKey(t0); prop.setValueAtKey(k0, v0);
     var k1 = prop.addKey(t1); prop.setValueAtKey(k1, v1);
@@ -88,13 +174,28 @@ function ntKey2(prop, t0, v0, t1, v1, infl) {
     ntSetEase(prop, k1, 0, infl, 0, infl);
 }
 // cubic-bezier(x1,y1,x2,y2) (Flow extension numbers) on a 1D two-key move
+/**
+ * Two-key 1D move shaped like CSS cubic-bezier(x1, y1, x2, y2) (the numbers the Flow extension shows): the
+ * out influence is x1, the in influence 1 - x2 (each at least 1 %), and the key speeds are the bezier's end
+ * slopes, signed with the direction of the move so falling moves (v1 < v0) do not overshoot.
+ * @param {Property} prop   1D property.
+ * @param {number} t0       Comp seconds.
+ * @param {number} v0
+ * @param {number} t1       Comp seconds.
+ * @param {number} v1
+ * @param {number} x1       First control point, 0-1.
+ * @param {number} y1
+ * @param {number} x2       Second control point, 0-1.
+ * @param {number} y2
+ * @returns {void}
+ */
 function ntKeyBezier1D(prop, t0, v0, t1, v1, x1, y1, x2, y2) {
     var D = t1 - t0, dv = v1 - v0;
     var ox = Math.max(x1, 0.01), ix = Math.max(1 - x2, 0.01);
     var k0 = prop.addKey(t0); prop.setValueAtKey(k0, v0);
     var k1 = prop.addKey(t1); prop.setValueAtKey(k1, v1);
     k0 = prop.nearestKeyIndex(t0); k1 = prop.nearestKeyIndex(t1);
-    var outSpd = Math.abs((y1 / ox) * dv / D), inSpd = Math.abs(((1 - y2) / ix) * dv / D);
+    var outSpd = (y1 / ox) * dv / D, inSpd = ((1 - y2) / ix) * dv / D;   // signed: a falling move needs negative speeds
     try {
         prop.setTemporalEaseAtKey(k0, [new KeyframeEase(0, 33)], [new KeyframeEase(outSpd, Math.min(100, Math.max(0.1, ox * 100)))]);
         prop.setTemporalEaseAtKey(k1, [new KeyframeEase(inSpd, Math.min(100, Math.max(0.1, ix * 100)))], [new KeyframeEase(0, 33)]);
@@ -103,6 +204,16 @@ function ntKeyBezier1D(prop, t0, v0, t1, v1, x1, y1, x2, y2) {
 
 // ---------- helpers for the card setup ----------
 // put the incoming clip as a small rotated card in a corner ("I usually go for the top ones")
+/**
+ * Places the incoming clip as a small rotated card: position at 20 % / 80 % of the width and 18 % / 82 % of the
+ * height for the chosen corner, uniform scale, Z rotation. Works with separated position.
+ * @param {CompItem} comp
+ * @param {AVLayer} L
+ * @param {string} corner     "tl" | "tr" | "bl" | "br" (anything else = top left).
+ * @param {number} scalePct   Scale in %.
+ * @param {number} rotDeg     Rotation, degrees.
+ * @returns {void}
+ */
 function placeCard(comp, L, corner, scalePct, rotDeg) {
     var W = comp.width, H = comp.height;
     var fx = (corner === "tr" || corner === "br") ? 0.80 : 0.20;
@@ -116,6 +227,13 @@ function placeCard(comp, L, corner, scalePct, rotDeg) {
     tr.property("ADBE Rotate Z").setValue(rotDeg);
 }
 // Motion Tile around the card. Output % (tutorial 400; never > 1000; use 300-400 on 2160x3840)
+/**
+ * Adds Motion Tile to L so the frame around the card is filled.
+ * @param {AVLayer} L
+ * @param {number} [outPct=400]   Output width and height in % (capped at 1000; 300-400 on 2160x3840).
+ * @param {boolean} [mirror=true] Mirror edges (false = off).
+ * @returns {PropertyGroup}       The Motion Tile effect.
+ */
 function addMotionTile(L, outPct, mirror) {
     var fxg = L.property("ADBE Effect Parade");
     var mt = fxg.addProperty("ADBE Tile");
@@ -127,6 +245,19 @@ function addMotionTile(L, outPct, mirror) {
 }
 // Sapphire S_BlurMoCurves bookend. dir "out" = entry zoom-out (Flow 0.00,0.51,0.30,0.99),
 // "in" = exit zoom-in (Flow 0.51,0.01,1.00,0.50). Tutorial: out 0.61->1.0 over 13 f; in 1.0->0.745.
+/**
+ * Sapphire S_BlurMoCurves zoom bookend on L: keys "Z Dist" zFrom -> zTo over `frames` comp frames from t0.
+ * "out" = entry zoom-out, cubic-bezier(0.00, 0.51, 0.30, 0.99); "in" = exit zoom-in, (0.51, 0.01, 1.00, 0.50).
+ * Tutorial values: out 0.61 -> 1.0 over 13 f; in 1.0 -> 0.745.
+ * @param {AVLayer} L
+ * @param {number} t0              Start, comp seconds.
+ * @param {number} frames          Length in comp frames.
+ * @param {number} zFrom
+ * @param {number} zTo
+ * @param {string} dir             "in" | "out" (anything else = "out").
+ * @param {number[]} [centerXY]    Blur centre [x, y] in px.
+ * @returns {PropertyGroup}        The effect (left unkeyed, with a log line, when Z Dist is not found).
+ */
 function blurMoBookend(L, t0, frames, zFrom, zTo, dir, centerXY) {
     var comp = L.containingComp, fd = comp.frameDuration;
     var fxg = L.property("ADBE Effect Parade");
@@ -161,6 +292,35 @@ function blurMoBookend(L, t0, frames, zFrom, zTo, dir, centerXY) {
 //    shutter:    comp shutter angle (default 180; leave RSMB 1-1.25 for the precomp)
 //    name:       null name suffix
 //  }
+/**
+ * Null transition: parents `layers` (and opts.chain) to a new CTRL_NULLTR_ null whose anchor and position sit at
+ * the comp centre, then keys its Position X/Y (separated), Scale and Rotation from identity at tIn to the end
+ * transform at tIn + durFrames with a symmetric speed-0 S-curve. "align" computes the end so the target card
+ * lands full frame and upright; "zoom"/"spin" zoom into opts.focus; "slide"/"whip" move by dx/dy. Turns on comp
+ * motion blur with the given shutter. Errors are logged, not thrown.
+ * @param {CompItem} comp
+ * @param {Layer[]} layers             Layers to parent to the null (placement kept).
+ * @param {number} tIn                 Start of the move, comp seconds (tutorial: ~28 f before the beat).
+ * @param {number} durFrames           Move length in comp frames (tutorial 36 at 60 fps).
+ * @param {string} type                "align" | "zoom" | "spin" | "slide" | "whip".
+ * @param {Object} [opts]
+ * @param {Layer} [opts.target]        "align": the card that lands full frame (world transform read at the end time).
+ * @param {number} [opts.landScale=100]  "align": % the target lands at.
+ * @param {{x: number, y: number, scale: number, rot: number}} [opts.end]  Explicit end values; overrides the type maths.
+ * @param {number} [opts.scale]        zoom/spin end scale % (default 250 zoom, 140 spin).
+ * @param {number} [opts.rot]          zoom/spin end rotation, degrees (default 0 zoom, -25 spin).
+ * @param {number[]} [opts.focus]      zoom/spin point that lands at the centre (default the comp centre).
+ * @param {number} [opts.dx]           slide/whip travel x, px (default comp width).
+ * @param {number} [opts.dy=0]         slide/whip travel y, px.
+ * @param {number} [opts.influence]    Ease influence % (default 50, whip 75).
+ * @param {Layer} [opts.chain]         Previous null; parented under the new one.
+ * @param {Layer} [opts.fadeLayer]     Layer that gets an opacity 0 -> 100 fade.
+ * @param {number} [opts.fadeAt]       Fade start, comp seconds (default fadeLayer.inPoint).
+ * @param {number} [opts.fadeFrames=3] Fade length in comp frames.
+ * @param {number} [opts.shutter=180]  Comp shutter angle (phase = -angle / 2).
+ * @param {string} [opts.name]         Null name suffix (default a running number).
+ * @returns {?AVLayer}                 The null layer, or null on error (see the console).
+ */
 function nullTransition(comp, layers, tIn, durFrames, type, opts) {
     opts = opts || {};
     try {
