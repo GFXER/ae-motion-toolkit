@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased
+## v1.5.0 (2026-12-19)
+
+Demo scripts for the last three ported transitions, JSDoc headers for every function in `effects/` and for most of
+`transitions/`, and eight fixes found while writing them. Checked with Node stand-ins for the AE calls, not run in AE
+yet.
 
 ### Added
 
@@ -28,6 +32,10 @@
 - JSDoc headers for `glow_dissolve.jsx`, `grid_reveal.jsx` (its helpers; the two public functions had them),
   `liquid_wipe.jsx`, `null_transition.jsx` and `one_two_rule.jsx`, 57 functions: option defaults, which frame rate
   the frame counts are given at, what each call trims or moves, and when it throws, logs or returns null.
+- JSDoc headers for `page_peel.jsx`, `paper_tear.jsx` (its helpers), `slat_wipe.jsx`, `stretch_cut.jsx` and
+  `transform_cut.jsx`, 31 functions: key shapes and ease influences, units, return fields and when they throw.
+  `transformCut()` uses `tCut` as given, without snapping, so the jump still lands on an off-grid edit. No code
+  changes. Only the six `study_*.jsx` files in `transitions/` are left without headers.
 
 ### Fixed
 
