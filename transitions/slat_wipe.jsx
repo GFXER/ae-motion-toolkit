@@ -26,8 +26,24 @@
 
 if (typeof LBL === "undefined") { var LBL = {CONTROL:1,TEXT:2,ADJ:3,SHAPE:4,LIGHT:5,MATTE:7,VIDEO:8,STILL:9,PRECOMP:10,GUIDE:12,AUDIO:15}; }
 
+/**
+ * Option lookup: o[k] when it is not undefined, else the default (null counts as set here).
+ * @param {Object} [o]  Options object (may be null/undefined).
+ * @param {string} k    Key.
+ * @param {*} d         Default.
+ * @returns {*}
+ */
 function _swOpt(o, k, d) { return (o && o[k] !== undefined) ? o[k] : d; }
 
+/**
+ * Slat wipe: one solid with Venetian Blinds covers the frame on the cut and opens again, drifting sideways at one
+ * speed through the cut (see the header for every option). The footage itself is not touched.
+ * @param {CompItem} comp
+ * @param {number} tCut    Cut time in seconds (snapped to the frame grid); the slats fully cover this frame.
+ * @param {Object} [opts]  n, scaleFps, width, col, drift, dir, blur, angle, name.
+ * @returns {AVLayer}      The slat solid (oversized horizontally so the drift and the blur never show its edge),
+ *                         living from tCut - n to tCut + 2n + 1 f.
+ */
 function slatWipe(comp, tCut, opts) {
     var fd = comp.frameDuration, sk = comp.width / 1080;
     var n30 = _swOpt(opts, "n", 6);

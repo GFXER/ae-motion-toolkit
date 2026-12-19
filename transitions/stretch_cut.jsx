@@ -37,9 +37,29 @@
 //   label      layer label colour index (default 3 = Aqua, adjustment)
 // Returns the adjustment layer.
 
+/**
+ * Option lookup: o[k] when it is set (not undefined or null), else the default.
+ * @param {Object} [o]  Options object (may be null/undefined).
+ * @param {string} k    Key.
+ * @param {*} d         Default.
+ * @returns {*}
+ */
 function _scOpt(o, k, d) { return (o && o[k] !== undefined && o[k] !== null) ? o[k] : d; }
 
 // three keys: base -> peak (on the cut) -> base, 1:2 eases
+/**
+ * Keys a 1D spike: base at t0 -> peak at tCut -> base at t1, all speeds 0, with the given influences.
+ * @param {Property} p          1D property.
+ * @param {number} t0           Start, comp seconds.
+ * @param {number} tCut         Peak (the cut), comp seconds.
+ * @param {number} t1           End, comp seconds.
+ * @param {number} base         Value at both ends.
+ * @param {number} peak         Value on the cut.
+ * @param {number} outInf       Influence on the first key, %.
+ * @param {number} cutInf       Influence on both sides of the cut key, %.
+ * @param {number} settleInf    Influence on the last key, %.
+ * @returns {void}
+ */
 function _scSpike(p, t0, tCut, t1, base, peak, outInf, cutInf, settleInf) {
     p.setValueAtTime(t0, base);
     p.setValueAtTime(tCut, peak);
@@ -50,6 +70,15 @@ function _scSpike(p, t0, tCut, t1, base, peak, outInf, cutInf, settleInf) {
     p.setTemporalEaseAtKey(k1, [new KeyframeEase(0, settleInf)], [new KeyframeEase(0, settleInf)]);
 }
 
+/**
+ * Pixel-stretch transition: an adjustment layer with CC Scale Wipe (and optional Directional Blur) smears shot A
+ * out to the cut and pulls shot B back out of the smear (see the header for every option).
+ * @param {CompItem} comp
+ * @param {number} tCut    Cut time in seconds (snapped to the frame grid).
+ * @param {Object} [opts]  n, scaleFps, peak, dir, flipB, center, blur, outInf, cutInf, settleInf, name, label.
+ * @returns {AVLayer}      The adjustment layer. The window is clamped to the comp (start >= 0, end <= the last frame).
+ * @throws {Error} When the cut sits on the first or last frame, so there is no room on one side.
+ */
 function stretchCut(comp, tCut, opts) {
     var fd = comp.frameDuration, sk = comp.width / 1080;
     var n60 = _scOpt(opts, "n", 12);

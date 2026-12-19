@@ -46,9 +46,22 @@
 //   label       peel layer label colour index (default 11 = Orange)
 // Returns {peel, back, lift, A, B, tStart, tEnd, frames}.
 
+/**
+ * Option lookup: o[k] when it is set (not undefined or null), else the default.
+ * @param {Object} [o]  Options object (may be null/undefined).
+ * @param {string} k    Key.
+ * @param {*} d         Default.
+ * @returns {*}
+ */
 function _ppOpt(o, k, d) { return (o && o[k] !== undefined && o[k] !== null) ? o[k] : d; }
 
 // AE 26.5: setting inPoint can drag outPoint along; set in, then restore out
+/**
+ * Sets a layer's in point and puts the out point back if AE dragged it along (AE 26.5 behaviour).
+ * @param {AVLayer} L
+ * @param {number} t  New in point, comp seconds.
+ * @returns {void}
+ */
 function _ppSetIn(L, t) {
     var o = L.outPoint;
     L.inPoint = t;
@@ -56,6 +69,13 @@ function _ppSetIn(L, t) {
 }
 
 // true when the layer already covers the comp 1:1 (no transform to bake)
+/**
+ * True when the layer already covers the comp 1:1: source the size of the comp, 2D, no keys on anchor, position,
+ * scale or rotation, anchor and position at the comp centre, scale 100 %, rotation 0 (tolerance 0.01).
+ * @param {CompItem} comp
+ * @param {AVLayer} L
+ * @returns {boolean}  false for layers without a source (text, shape, camera, light).
+ */
 function _ppAligned(comp, L) {
     if (!L.source || L.source.width !== comp.width || L.source.height !== comp.height) return false;
     var T = L.property("ADBE Transform Group"), eps = 0.01;
@@ -69,6 +89,14 @@ function _ppAligned(comp, L) {
         Math.abs(s[0] - 100) < eps && Math.abs(s[1] - 100) < eps && Math.abs(r) < eps;
 }
 
+/**
+ * Precomposes one layer with moveAllAttributes, so its transforms go inside the precomp. The inner layer is
+ * extended 2 s past its old trims on both sides (as far as its media and the precomp allow) so the peel has
+ * frames to show; the new precomp layer keeps the old in and out points.
+ * @param {CompItem} comp
+ * @param {AVLayer} L
+ * @returns {AVLayer}  The precomp layer, at L's old index.
+ */
 function _ppPrecompose(comp, L) {
     var idx = L.index, inP = L.inPoint, outP = L.outPoint;
     var pc = comp.layers.precompose([idx], "PC_" + L.name, true);
@@ -83,11 +111,35 @@ function _ppPrecompose(comp, L) {
 }
 
 // spatial ease on the key nearest t: speed in px/s, influence %
+/**
+ * Temporal ease on the key nearest t, one ease per side (for spatial or 1D properties).
+ * @param {Property} p
+ * @param {number} t        Key time, comp seconds.
+ * @param {number} inSpd    Incoming speed (px/s for a spatial property).
+ * @param {number} inInf    Incoming influence, %.
+ * @param {number} outSpd   Outgoing speed.
+ * @param {number} outInf   Outgoing influence, %.
+ * @returns {void}
+ */
 function _ppEase(p, t, inSpd, inInf, outSpd, outInf) {
     var k = p.nearestKeyIndex(t);
     p.setTemporalEaseAtKey(k, [new KeyframeEase(inSpd, inInf)], [new KeyframeEase(outSpd, outInf)]);
 }
 
+/**
+ * Page-peel transition: shot A curls away from one corner and shows shot B underneath (see the header for every
+ * option). A is cut at tStart and a copy of it ("FX_PEEL") carries CC Page Turn until the page is off frame.
+ * @param {CompItem} comp
+ * @param {AVLayer} layerA   Outgoing shot; needs media to tStart + dur. Precomposed first when not comp-aligned
+ *                           (unless opts.precompose === false), then trimmed to end at tStart.
+ * @param {number} tStart    Peel start in seconds (snapped to the frame grid).
+ * @param {Object} [opts]    layerB, corner, dur, scaleFps, radius, light, paperColor, back, shadow, shadowOpacity,
+ *                           shadowDistance, shadowSoftness, lift, precompose, name, label.
+ * @returns {{peel: AVLayer, back: ?AVLayer, lift: ?AVLayer, A: AVLayer, B: ?AVLayer, tStart: number, tEnd: number,
+ *            frames: number}}  A is the precomp layer when A was precomposed; back and lift are null when unused.
+ * @throws {Error} No comp or shot A, the peel not fitting in the comp, an unknown corner, or a shot without media
+ *   for the whole peel.
+ */
 function pagePeel(comp, layerA, tStart, opts) {
     if (!comp || !layerA) throw new Error("pagePeel: needs a comp and shot A");
     var W = comp.width, H = comp.height, fd = comp.frameDuration, sk = W / 1080;

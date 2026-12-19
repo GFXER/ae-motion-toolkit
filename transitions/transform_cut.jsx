@@ -46,14 +46,35 @@
 //   label      layer label colour index (default 3 = Aqua, adjustment)
 // Returns the adjustment layer. Throws on an unknown type.
 
+/**
+ * Option lookup: o[k] when it is set (not undefined or null), else the default.
+ * @param {Object} [o]  Options object (may be null/undefined).
+ * @param {string} k    Key.
+ * @param {*} d         Default.
+ * @returns {*}
+ */
 function _tcOpt(o, k, d) { return (o && o[k] !== undefined && o[k] !== null) ? o[k] : d; }
 
+/**
+ * Number of KeyframeEase objects AE wants per side of a key: 1 for spatial and 1D properties, else the value's
+ * length (e.g. 2 for a non-spatial 2D property).
+ * @param {Property} p
+ * @returns {number}
+ */
 function _tcDims(p) {
     if (p.propertyValueType === PropertyValueType.TwoD_SPATIAL || p.propertyValueType === PropertyValueType.ThreeD_SPATIAL) return 1;
     var v = p.value;
     return (v instanceof Array) ? v.length : 1;
 }
 
+/**
+ * Speed-0 temporal ease on key k with the right number of eases per side (see _tcDims).
+ * @param {Property} p
+ * @param {number} k        Key index.
+ * @param {number} inInf    Incoming influence, %.
+ * @param {number} outInf   Outgoing influence, %.
+ * @returns {void}
+ */
 function _tcEase(p, k, inInf, outInf) {
     var dims = _tcDims(p), a = [], b = [];
     for (var d = 0; d < dims; d++) { a.push(new KeyframeEase(0, inInf)); b.push(new KeyframeEase(0, outInf)); }
@@ -61,6 +82,18 @@ function _tcEase(p, k, inInf, outInf) {
 }
 
 // a -> b (on the cut, linear corner) -> c
+/**
+ * Keys a travel: a at t0 -> b on the cut (linear corner, so the speed carries through the cut) -> c at t1.
+ * Eases: 33 / oi on the first key, si / 33 on the last.
+ * @param {Property} p
+ * @param {Object} tm         Transition clock {t0, tCut, t1, fd}, comp seconds.
+ * @param {number|number[]} a  Start value.
+ * @param {number|number[]} b  Value on the cut.
+ * @param {number|number[]} c  End value.
+ * @param {number} oi          Outgoing influence on the first key, %.
+ * @param {number} si          Incoming influence on the last key, %.
+ * @returns {void}
+ */
 function _tcTravel(p, tm, a, b, c, oi, si) {
     p.setValueAtTime(tm.t0, a);
     p.setValueAtTime(tm.tCut, b);
@@ -72,6 +105,20 @@ function _tcTravel(p, tm, a, b, c, oi, si) {
 }
 
 // a -> b just before the cut, c on the cut -> d (hidden 1-tick ramp, so the value jumps exactly on the edit)
+/**
+ * Keys a jump through the cut: a at t0 -> b one tick (min(1 ms, fd / 4)) before the cut, c on the cut -> d at t1.
+ * The tiny linear ramp between b and c is never rendered, so the value changes exactly on the edit. The middle
+ * keys are linear; eases 33 / oi on the first key, si / 33 on the last.
+ * @param {Property} p
+ * @param {Object} tm         Transition clock {t0, tCut, t1, fd}, comp seconds.
+ * @param {number|number[]} a  Start value.
+ * @param {number|number[]} b  A-side value at the cut.
+ * @param {number|number[]} c  B-side value at the cut.
+ * @param {number|number[]} d  End value.
+ * @param {number} oi          Outgoing influence on the first key, %.
+ * @param {number} si          Incoming influence on the last key, %.
+ * @returns {void}
+ */
 function _tcJump(p, tm, a, b, c, d, oi, si) {
     var tick = Math.min(0.001, tm.fd / 4);
     p.setValueAtTime(tm.t0, a);
@@ -84,6 +131,14 @@ function _tcJump(p, tm, a, b, c, d, oi, si) {
     _tcEase(p, k3, si, 33);
 }
 
+/**
+ * Sets an effect property by name or match name, with a clear error when the effect does not have it.
+ * @param {PropertyGroup} fx  Effect.
+ * @param {string} name       Display name or match name.
+ * @param {*} v               Value.
+ * @returns {Property}        The property that was set.
+ * @throws {Error} When fx has no property called name.
+ */
 function _tcSet(fx, name, v) {
     var p = fx.property(name);
     if (!p) throw new Error("transform_cut: '" + fx.matchName + "' has no property '" + name + "'");
@@ -91,6 +146,18 @@ function _tcSet(fx, name, v) {
     return p;
 }
 
+/**
+ * Slide / spin / zoom-through / zoom-punch through a cut on one adjustment layer (Motion Tile + Transform with
+ * its own shutter, plus Directional Blur, CC Radial Fast Blur or an Exposure kick by type); see the header for
+ * the recipes and every option.
+ * @param {CompItem} comp
+ * @param {number} tCut    Cut time in seconds (used as given, not snapped, so it can match an off-grid edit).
+ * @param {string} type    "slide" | "spin" | "zoomthru" | "zoom".
+ * @param {Object} [opts]  n, scaleFps, dir, rot, scale, scaleIn, blur, kick, tile, shutter, outInf, settleInf,
+ *                         name, label.
+ * @returns {AVLayer}      The adjustment layer, from tCut - n - 1 f (not before 0) to tCut + 2n + 1 f.
+ * @throws {Error} An unknown type or slide dir, or a Motion Tile property that is not found.
+ */
 function transformCut(comp, tCut, type, opts) {
     var TYPES = { slide: 1, spin: 1, zoomthru: 1, zoom: 1 };
     if (!TYPES[type]) throw new Error("transform_cut: unknown type '" + type + "' (slide, spin, zoomthru, zoom)");
