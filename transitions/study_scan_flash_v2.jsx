@@ -10,18 +10,56 @@
 
 if (typeof LBL === "undefined") { var LBL = {CONTROL:1,TEXT:2,ADJ:3,SHAPE:4,LIGHT:5,MATTE:7,VIDEO:8,STILL:9,PRECOMP:10,GUIDE:12,AUDIO:15}; }
 
+/**
+ * Option lookup: o[k] unless it is undefined (null is returned as is), else the default.
+ * @param {Object} [o]
+ * @param {string} k
+ * @param {*} d
+ * @returns {*}
+ */
 function _sf2O(o, k, d) { return (o && o[k] !== undefined) ? o[k] : d; }
+/**
+ * Sets an effect parameter by exact display name; a missing parameter or a failed setValue is logged, not
+ * thrown.
+ * @param {PropertyGroup} fx
+ * @param {string} name
+ * @param {*} v
+ * @returns {void}
+ */
 function _sf2Set(fx, name, v) {
     try { var p = fx.property(name); if (p) p.setValue(v); else $.writeln("studyScanFlashV2: no param " + name); }
     catch (e) { $.writeln("studyScanFlashV2 " + name + ": " + String(e.message) + " L" + e.line); }
 }
+/**
+ * Sets layer's track matte: setTrackMatte on AE 23+, else moves the matte above the layer and sets the legacy
+ * trackMatteType (ALPHA_INVERTED kept, anything else becomes ALPHA).
+ * @param {AVLayer} layer
+ * @param {AVLayer} matte
+ * @param {TrackMatteType} type
+ * @returns {void}
+ */
 function _sf2Matte(layer, matte, type) {               // AE 23+: setTrackMatte; older: trackMatteType
     try { layer.setTrackMatte(matte, type); return; } catch (e) {}
     matte.moveBefore(layer);
     layer.trackMatteType = (type === TrackMatteType.ALPHA_INVERTED) ? TrackMatteType.ALPHA_INVERTED : TrackMatteType.ALPHA;
 }
 
-// builds a bars comp: n white bars, each starting startStep*k frames later, lasting len frames (len<=0 -> to end)
+/**
+ * Builds a bars comp (comp size, nFrames long) with n full-width white bars stacked in n rows (each at least
+ * 30.2 % of the height tall, so they overlap) and a Box Blur adjustment layer (3 iterations). Bar k starts
+ * k * startStep frames in; with firstLen > 0 bar 0 lasts firstLen frames and the others start after it.
+ * len <= 0 keeps a bar to the comp end. Keep (n - 1) * startStep below nFrames.
+ * @param {string} name        Comp name.
+ * @param {CompItem} comp      Size and frame rate source.
+ * @param {number} nFrames     Comp length, frames.
+ * @param {number} n           Bar count.
+ * @param {number} startStep   Frames between bar starts.
+ * @param {number} firstLen    Frames bar 0 lasts (0 = like the others).
+ * @param {number} len         Frames each bar lasts (<= 0 = to the end).
+ * @param {number} blurPx      Box Blur radius, px.
+ * @param {boolean} bottomUp   First bar at the bottom row.
+ * @returns {CompItem}
+ */
 function _sf2Bars(name, comp, nFrames, n, startStep, firstLen, len, blurPx, bottomUp) {
     var fd = comp.frameDuration;
     var c = app.project.items.addComp(name, comp.width, comp.height, 1, nFrames * fd, 1 / fd);
@@ -51,13 +89,36 @@ function _sf2Bars(name, comp, nFrames, n, startStep, firstLen, len, blurPx, bott
 }
 
 
-// stock Glow (ADBE Glo2) is NOT in app.effects on this AE 26 install (2026-11-09) -> try it, fall back to S_Glow
+/**
+ * Adds a glow: stock Glow (ADBE Glo2, Glow Intensity amt) when app.effects has it (missing on some AE 26
+ * installs), else S_Glow (Brightness amt * 4, Glow Width 0.15), else nothing.
+ * @param {PropertyGroup} fxp  The layer's Effects group.
+ * @param {number} amt
+ * @returns {?PropertyGroup}  The glow effect, or null.
+ */
 function _sf2Glow(fxp, amt) {
     try { var g = fxp.addProperty("ADBE Glo2"); g = fxp.property(fxp.numProperties); _sf2Set(g, "Glow Intensity", amt); return g; } catch (e) {}
     try { var s = fxp.addProperty("S_Glow"); s = fxp.property(fxp.numProperties); _sf2Set(s, "Brightness", amt * 4); _sf2Set(s, "Glow Width", 0.15); return s; } catch (e2) {}
     return null;
 }
 
+/**
+ * Scan flash v2: blurred white bars scan across B's cut-out subject bottom-up (or top-down), an inverted
+ * tritone + glow adjustment rides a faster bar pattern, a white Screen band shows only inside the subject,
+ * and optional full-frame inverted tritone frames follow the scan. Builds three bar precomps
+ * (PC_SCANFLASH2_MATTE / _SCAN / _INVERT) and adds MATTE_scanbars (set as subjectLayer's matte),
+ * ADJ_scan_invert, MATTE_scan_invert, FX_scan_band and MATTE_subject_for_scan (a duplicate of subjectLayer).
+ * Frame counts are given at 25 fps and scaled to the comp rate (bars step 2 f at 25 fps).
+ * @param {CompItem} comp
+ * @param {AVLayer} subjectLayer  B's rotoscoped subject (alpha). Cut to the full B at tStart + frames.
+ * @param {number} tStart         Scan start, comp seconds.
+ * @param {Object} [opts]         frames round(8 * fps / 25), bars 4, blur 20 (px at 1920 high, scaled by comp
+ *                                height), bottomUp true, tri [[1,1,1],[.31,.66,1],[.024,.125,.29]] (Tritone
+ *                                highlights / midtones / shadows), glow 0.1, flashFrames 1 (0 = no flash),
+ *                                flashGlow 0.4.
+ * @returns {{matte: AVLayer, scan: AVLayer, invert: AVLayer, flash: ?AVLayer}}  flash is null when flashFrames
+ *   is 0.
+ */
 function studyScanFlashV2(comp, subjectLayer, tStart, opts) {
     var fd = comp.frameDuration;
     var fpsScale = (1 / fd) / 25;

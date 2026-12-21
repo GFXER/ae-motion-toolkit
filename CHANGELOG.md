@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- JSDoc headers for the six `study_*.jsx` files in `transitions/`, so every function in `transitions/` now has one.
+  That covers 13 functions and the 17 shared `STU` helpers, which carry the same headers in all five copies so the
+  copies stay identical. The headers list option defaults, whether frame counts scale with fps (`studyScanFlashV2()`
+  scales from 25 fps, the others use comp frames as given), which layers and precomps each call adds, and which
+  calls throw when Sapphire is missing.
+
+### Fixed
+
+- `studyGlitchPlates()` in `transitions/study_glitch_slices.jsx` set Polar Coordinates parameter 1 to 1, as if it
+  were Type of Conversion. Parameter 1 is Interpolation, in percent, so the sunburst plate was converted 1 % and
+  stayed a field of vertical streaks. Both parameters are now set by name: Interpolation 100 %, Rect to Polar.
+
 ## v1.5.0 (2026-12-19)
 
 Demo scripts for the last three ported transitions, JSDoc headers for every function in `effects/` and for most of
