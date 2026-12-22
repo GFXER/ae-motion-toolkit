@@ -9,9 +9,17 @@
   copies stay identical. The headers list option defaults, whether frame counts scale with fps (`studyScanFlashV2()`
   scales from 25 fps, the others use comp frames as given), which layers and precomps each call adds, and which
   calls throw when Sapphire is missing.
+- `examples/card_wipe_demo.jsx`, `examples/c_flash_cut_demo.jsx` and `examples/3d_slide_transition_demo.jsx`, two demo
+  comps each. The flash cut demo makes its own cut-out subject from shot A, so no roto is needed to try it.
 
 ### Fixed
 
+- `cFlashCut()` without Sapphire faded B in underneath A, so the dissolve never showed. B now moves above A first.
+- `cFlashCut()` read its Fill and glow as effects 1 and 2. On a subject that already had effects, Roto Brush for
+  example, it set the wrong ones. It also stopped with an error when no glow effect was installed; it now logs that
+  and keeps the plain white silhouette.
+- `cardWipe()` and `cFlashCut()` pull B's in point back for the overlap, which can drag the out point along in AE 26.5
+  and leave B short. The out point is now restored.
 - `studyGlitchPlates()` in `transitions/study_glitch_slices.jsx` set Polar Coordinates parameter 1 to 1, as if it
   were Type of Conversion. Parameter 1 is Interpolation, in percent, so the sunburst plate was converted 1 % and
   stayed a field of vertical streaks. Both parameters are now set by name: Interpolation 100 %, Rect to Polar.

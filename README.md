@@ -142,6 +142,9 @@ The comps go into a project folder "ae-motion-toolkit demos"; nothing is saved.
 | `examples/distort_transition_demo.jsx` | two comps: the full `distortTransition()` lens warp, and a subtle one (strength 0.6, no rotation) |
 | `examples/flash_strobe_demo.jsx` | four comps: `cameraFlash()` with an exposure kick and a FLASH MASTER control, `flashPair()`, an 8 f `negStrobe()`, `invertPrelap()` |
 | `examples/checker_wipe_demo.jsx` | two comps: `checkerWipe()` with red accent tiles from the top left, and a two-colour one with bigger tiles from the bottom right |
+| `examples/card_wipe_demo.jsx` | two comps: `cardWipe()` with its defaults, and a 16:9 one with bigger cards flipping on Y |
+| `examples/c_flash_cut_demo.jsx` | two comps: `cFlashCut()` with two silhouette flashes and a short dissolve, and three flashes into a hard cut |
+| `examples/3d_slide_transition_demo.jsx` | two comps: `slide3dTransition()` with B dropping in from above, and a longer one sliding up from deeper in Z |
 
 For any other transition that takes `(comp, layerA, layerB, tCut, opts)`, include `demo_shots.jsx` and call
 `demoShots("name", {w: 1920, h: 1080, fps: 25})`; it returns `{comp, A, B, tCut}`.

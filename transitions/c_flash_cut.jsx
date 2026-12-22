@@ -50,9 +50,9 @@ function _fcSet(fx, names, v) {
  * Flash cut: a copy of the roto'd subject of A (FX_flashcut_silhouette, top of the comp, Screen) is filled
  * white with a big glow and strobes on single frames before the cut (whole-layer opacity on hold keys, never
  * Fill opacity), then B lands with a short luma dissolve. Glow: S_Glow (Brightness = glowGain,
- * Width = glowRadius / 10) or stock Glow (radius, intensity, Screen); with useSapphire false the stock Glow must
- * exist. The dissolve is S_DissolveLuma on rotoA when Sapphire is used and found, else B's opacity 0 -> 100 over
- * dissolveFrames (B's in point is pulled back when needed).
+ * Width = glowRadius / 10) or stock Glow (radius, intensity, Screen); with neither installed the silhouette is a
+ * plain white fill (logged). The dissolve is S_DissolveLuma on rotoA when Sapphire is used and found, else B's
+ * opacity 0 -> 100 over dissolveFrames, with B moved above rotoA and its in point pulled back when needed.
  * @param {CompItem} comp
  * @param {AVLayer} rotoA                  Roto'd precomp of A (alpha = subject).
  * @param {AVLayer} layerB                 Incoming shot, starting at tCut.
@@ -79,14 +79,18 @@ function cFlashCut(comp, rotoA, layerB, tCut, opts) {
     sil.blendingMode = BlendingMode.SCREEN;
     var fxp = sil.property("ADBE Effect Parade");
     fxp.addProperty("ADBE Fill");
-    var glowName = "ADBE Glo2";
-    try { if (useS) { fxp.addProperty("S_Glow"); glowName = "S_Glow"; } else { fxp.addProperty("ADBE Glo2"); } }
-    catch (e) { fxp.addProperty("ADBE Glo2"); glowName = "ADBE Glo2"; }
-    var fill = fxp.property(1), glow = fxp.property(2);
+    var iFill = fxp.numProperties, glowName = "";                       // the copy may already carry effects (Roto Brush)
+    var tryGlow = useS ? ["S_Glow", "ADBE Glo2"] : ["ADBE Glo2"];
+    for (var g = 0; g < tryGlow.length && !glowName; g++) {
+        try { fxp.addProperty(tryGlow[g]); glowName = tryGlow[g]; } catch (eg) {}
+    }
+    var fill = fxp.property(iFill), glow = glowName ? fxp.property(iFill + 1) : null;
     _fcSet(fill, ["Color"], [1, 1, 1]);
     if (glowName === "S_Glow") {
         _fcSet(glow, ["Brightness"], _fcO(opts, "glowGain", 1.6));
         _fcSet(glow, ["Width"], _fcO(opts, "glowRadius", 0.26 * comp.height) / 10);   // S_Glow width ~ px/10
+    } else if (!glow) {
+        $.writeln("cFlashCut: no glow effect available, the silhouette stays a plain white fill");
     } else {
         _fcSet(glow, ["Glow Radius"], _fcO(opts, "glowRadius", 0.26 * comp.height));
         _fcSet(glow, ["Glow Intensity"], _fcO(opts, "glowGain", 1.6));
@@ -119,7 +123,12 @@ function cFlashCut(comp, rotoA, layerB, tCut, opts) {
             } catch (e) { $.writeln("cFlashCut S_DissolveLuma: " + String(e.message) + " L" + e.line); }
         }
         if (!done) {
-            if (layerB.inPoint > tCut - df * fd) layerB.inPoint = tCut - df * fd;
+            if (layerB.index > rotoA.index) layerB.moveBefore(rotoA);    // under A the fade would be hidden
+            if (layerB.inPoint > tCut - df * fd) {
+                var bOut = layerB.outPoint;
+                layerB.inPoint = tCut - df * fd;
+                if (layerB.outPoint !== bOut) layerB.outPoint = bOut;    // AE 26.5: setting inPoint can drag outPoint along
+            }
             var ob = layerB.property("ADBE Transform Group").property("ADBE Opacity");
             ob.setValueAtTime(tCut - df * fd, 0); ob.setValueAtTime(tCut, 100);
         }

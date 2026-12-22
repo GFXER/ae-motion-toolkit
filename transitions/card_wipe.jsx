@@ -62,7 +62,7 @@ function _cwEase(p, inInf, outInf) {
  * 0 -> peak -> 0 over the second part of the move. A is moved above B, B's in point pulled back to tStart
  * (needs handles), motion blur turned on for A and the comp. Parameters are found by English names.
  * @param {CompItem} comp
- * @param {AVLayer} layerA               Outgoing shot (gets the effect).
+ * @param {AVLayer} layerA               Outgoing shot (gets the effect); must already run to the end of the wipe.
  * @param {AVLayer} layerB               Incoming shot (back layer).
  * @param {number} tStart                Start of the wipe (s).
  * @param {number} [durFrames]           Length in frames; default round(0.83 s / frame).
@@ -88,7 +88,11 @@ function cardWipe(comp, layerA, layerB, tStart, durFrames, opts) {
     var pf = _cwo(opts, "peakFrac", 0.5);
 
     if (layerB.index < layerA.index) layerA.moveBefore(layerB);          // A must be above B
-    if (layerB.inPoint > tStart) layerB.inPoint = tStart;
+    if (layerB.inPoint > tStart) {
+        var bOut = layerB.outPoint;
+        layerB.inPoint = tStart;
+        if (layerB.outPoint !== bOut) layerB.outPoint = bOut;            // AE 26.5: setting inPoint can drag outPoint along
+    }
 
     var fx = layerA.property("ADBE Effect Parade").addProperty("ADBE Card Wipe");
     fx.name = "Card Wipe (CW)";
