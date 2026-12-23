@@ -91,7 +91,7 @@ function trippyHalo(comp, subj, bg, opts) {
     _sbSet(ec, "Echo Time (seconds)", -comp.frameDuration * _sbo(opts, "lag", 2));
     _sbSet(ec, "Number Of Echoes", _sbo(opts, "echoes", 8));
     _sbSet(ec, "Starting Intensity", 1); _sbSet(ec, "Decay", 0.8);
-    _sbSet(ec, "Echo Operator", 3);                     // Maximum
+    _sbSet(ec, "Echo Operator", 2);                     // 2 = Maximum (3 is Minimum)
     var td = _sbAdd(h, "ADBE Turbulent Displace");
     _sbSet(td, "Amount", _sbo(opts, "amount", 70)); _sbSet(td, "Size", 90);
     try { td.property("Evolution").expression = "time*300"; } catch (e) {}

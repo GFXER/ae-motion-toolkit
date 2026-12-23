@@ -145,6 +145,9 @@ The comps go into a project folder "ae-motion-toolkit demos"; nothing is saved.
 | `examples/card_wipe_demo.jsx` | two comps: `cardWipe()` with its defaults, and a 16:9 one with bigger cards flipping on Y |
 | `examples/c_flash_cut_demo.jsx` | two comps: `cFlashCut()` with two silhouette flashes and a short dissolve, and three flashes into a hard cut |
 | `examples/3d_slide_transition_demo.jsx` | two comps: `slide3dTransition()` with B dropping in from above, and a longer one sliding up from deeper in Z |
+| `examples/a_blur_flash_demo.jsx` | two comps: `blurFlash()` with its defaults, and a 16:9 one with horizontal streaks and a longer tail |
+| `examples/c_prism_smear_demo.jsx` | two comps: `cPrismSmear()` with its defaults, and a vertical one on 1:2 timing without the negative or flash |
+| `examples/c_scan_flash_demo.jsx` | two comps: `cScanFlash()` scanning B's letter in from the bottom, and a 16:9 one with six bars from the top in warm colours |
 
 For any other transition that takes `(comp, layerA, layerB, tCut, opts)`, include `demo_shots.jsx` and call
 `demoShots("name", {w: 1920, h: 1080, fps: 25})`; it returns `{comp, A, B, tCut}`.

@@ -43,19 +43,21 @@ function _psP(fx, names) {
     $.writeln("cPrismSmear: none of params found: " + names.join("/")); return null;
 }
 /**
- * Gives every key the same ease (speed 0), one KeyframeEase per dimension (one for spatial properties);
- * failures are ignored.
+ * Eases a spike (rest, peak, rest) so it accelerates into the peak and settles softly after it: strong influence
+ * at the first and last key, weak influence on both sides of the keys between them. All speeds are 0, one
+ * KeyframeEase per dimension (one for spatial properties); failures are ignored.
  * @param {Property} p        Keyed property.
- * @param {number} outInf     Outgoing influence in %.
- * @param {number} inInf      Incoming influence in %.
+ * @param {number} weak       Influence in % around the peak.
+ * @param {number} strong     Influence in % at the first and last key.
  * @returns {void}
  */
-function _psEase(p, outInf, inInf) {
+function _psEase(p, weak, strong) {
     for (var k = 1; k <= p.numKeys; k++) {
+        var inf = (k === 1 || k === p.numKeys) ? strong : weak;
         var d = p.value instanceof Array ? p.value.length : 1;
         var eo = [], ei = [];
         for (var j = 0; j < (p.propertyValueType === PropertyValueType.TwoD_SPATIAL || p.propertyValueType === PropertyValueType.ThreeD_SPATIAL ? 1 : d); j++) {
-            eo.push(new KeyframeEase(0, outInf)); ei.push(new KeyframeEase(0, inInf));
+            eo.push(new KeyframeEase(0, inf)); ei.push(new KeyframeEase(0, inf));
         }
         try { p.setTemporalEaseAtKey(k, ei, eo); } catch (e) {}
     }
@@ -99,7 +101,7 @@ function cPrismSmear(comp, tCut, opts) {
         var et = _psP(echo, ["Echo Time (seconds)"]); if (et) et.setValue(-fd);
         var en = _psP(echo, ["Number Of Echoes"]); if (en) { en.setValueAtTime(t0, 0); en.setValueAtTime(tCut, 8); en.setValueAtTime(t1, 0); }
         var ed = _psP(echo, ["Decay"]); if (ed) ed.setValue(0.78);
-        var eo = _psP(echo, ["Echo Operator"]); if (eo) eo.setValue(5);   // 5 = Maximum (brightest trail)
+        var eo = _psP(echo, ["Echo Operator"]); if (eo) eo.setValue(2);   // 2 = Maximum (brightest trail); 5 is Composite In Back
     }
     var pl = F("S_PrismLens");
     if (pl) {

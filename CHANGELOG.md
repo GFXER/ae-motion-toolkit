@@ -11,9 +11,20 @@
   calls throw when Sapphire is missing.
 - `examples/card_wipe_demo.jsx`, `examples/c_flash_cut_demo.jsx` and `examples/3d_slide_transition_demo.jsx`, two demo
   comps each. The flash cut demo makes its own cut-out subject from shot A, so no roto is needed to try it.
+- `examples/a_blur_flash_demo.jsx`, `examples/c_prism_smear_demo.jsx` and `examples/c_scan_flash_demo.jsx`, two demo
+  comps each. The scan flash demo cuts its subject out of shot B the same way.
 
 ### Fixed
 
+- `cPrismSmear()` set Echo Operator to 5, which is Composite In Back, so the echoes sat hidden behind the opaque
+  frame. It is now 2, Maximum, as the comment said. `trippyHalo()` in `effects/b_subject_bg_fx.jsx` had the same
+  mix-up with 3, Minimum.
+- `cPrismSmear()` eased its spikes the wrong way round: the smear slowed down into the cut instead of accelerating.
+- `cScanFlash()` stopped with an error when neither stock Glow nor Sapphire was installed. It now logs that and
+  carries on without a glow.
+- `cScanFlash()` with a short `frames` or more bars started the last bars after the end of the scan, so part of the
+  frame was never revealed. The steps now shrink to fit; the default timing is unchanged.
+- `cScanFlash()` switches its matte layers off explicitly, so the white bars can't show over the picture.
 - `cFlashCut()` without Sapphire faded B in underneath A, so the dissolve never showed. B now moves above A first.
 - `cFlashCut()` read its Fill and glow as effects 1 and 2. On a subject that already had effects, Roto Brush for
   example, it set the wrong ones. It also stopped with an error when no glow effect was installed; it now logs that
