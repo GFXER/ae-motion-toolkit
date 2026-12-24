@@ -148,6 +148,7 @@ The comps go into a project folder "ae-motion-toolkit demos"; nothing is saved.
 | `examples/a_blur_flash_demo.jsx` | two comps: `blurFlash()` with its defaults, and a 16:9 one with horizontal streaks and a longer tail |
 | `examples/c_prism_smear_demo.jsx` | two comps: `cPrismSmear()` with its defaults, and a vertical one on 1:2 timing without the negative or flash |
 | `examples/c_scan_flash_demo.jsx` | two comps: `cScanFlash()` scanning B's letter in from the bottom, and a 16:9 one with six bars from the top in warm colours |
+| `examples/study_scan_flash_v2_demo.jsx` | two comps: `studyScanFlashV2()` with its inverted flash frame on the cut, and a 16:9 one with six bars, warm colours and no flash frame |
 
 For any other transition that takes `(comp, layerA, layerB, tCut, opts)`, include `demo_shots.jsx` and call
 `demoShots("name", {w: 1920, h: 1080, fps: 25})`; it returns `{comp, A, B, tCut}`.

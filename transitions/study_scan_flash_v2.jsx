@@ -32,16 +32,18 @@ function _sf2Set(fx, name, v) {
 }
 /**
  * Sets layer's track matte: setTrackMatte on AE 23+, else moves the matte above the layer and sets the legacy
- * trackMatteType (ALPHA_INVERTED kept, anything else becomes ALPHA).
+ * trackMatteType (ALPHA_INVERTED kept, anything else becomes ALPHA). The matte layer is switched off so it can't
+ * show itself.
  * @param {AVLayer} layer
  * @param {AVLayer} matte
  * @param {TrackMatteType} type
  * @returns {void}
  */
 function _sf2Matte(layer, matte, type) {               // AE 23+: setTrackMatte; older: trackMatteType
-    try { layer.setTrackMatte(matte, type); return; } catch (e) {}
+    try { layer.setTrackMatte(matte, type); matte.enabled = false; return; } catch (e) {}
     matte.moveBefore(layer);
     layer.trackMatteType = (type === TrackMatteType.ALPHA_INVERTED) ? TrackMatteType.ALPHA_INVERTED : TrackMatteType.ALPHA;
+    matte.enabled = false;
 }
 
 /**
@@ -108,9 +110,12 @@ function _sf2Glow(fxp, amt) {
  * and optional full-frame inverted tritone frames follow the scan. Builds three bar precomps
  * (PC_SCANFLASH2_MATTE / _SCAN / _INVERT) and adds MATTE_scanbars (set as subjectLayer's matte),
  * ADJ_scan_invert, MATTE_scan_invert, FX_scan_band and MATTE_subject_for_scan (a duplicate of subjectLayer).
- * Frame counts are given at 25 fps and scaled to the comp rate (bars step 2 f at 25 fps).
+ * The default length and the bar steps (2 f at 25 fps) are scaled to the comp rate; `frames` and `flashFrames` are
+ * comp frames as given. Bar steps get shorter when `frames` is too short or `bars` too high for them, and there is
+ * at most one bar per frame, so the last bar always starts inside the scan.
  * @param {CompItem} comp
- * @param {AVLayer} subjectLayer  B's rotoscoped subject (alpha). Cut to the full B at tStart + frames.
+ * @param {AVLayer} subjectLayer  B's rotoscoped subject (alpha), trimmed to the scan: its matte ends at
+ *                                tStart + frames, after that it is invisible. Cut to the full B there.
  * @param {number} tStart         Scan start, comp seconds.
  * @param {Object} [opts]         frames round(8 * fps / 25), bars 4, blur 20 (px at 1920 high, scaled by comp
  *                                height), bottomUp true, tri [[1,1,1],[.31,.66,1],[.024,.125,.29]] (Tritone
@@ -123,16 +128,22 @@ function studyScanFlashV2(comp, subjectLayer, tStart, opts) {
     var fd = comp.frameDuration;
     var fpsScale = (1 / fd) / 25;
     var nF = _sf2O(opts, "frames", Math.round(8 * fpsScale));
-    var n = _sf2O(opts, "bars", 4);
+    var n = Math.min(_sf2O(opts, "bars", 4), nF);
+    // steps scaled from 25 fps, shortened when the last bar would start after the end of the scan
     var step = Math.max(1, Math.round(2 * fpsScale));
+    var invStep = Math.max(1, Math.round(fpsScale));
+    if (n > 1) {
+        step = Math.min(step, Math.floor((nF - 1) / (n - 1)));
+        invStep = Math.min(invStep, Math.floor((nF - 1) / (n - 1)));
+    }
+    var invFirst = Math.max(1, Math.min(Math.round(3 * fpsScale), nF - 1 - (n - 2) * invStep));
     var blur = _sf2O(opts, "blur", 20) * comp.height / 1920;
     var up = _sf2O(opts, "bottomUp", true);
     var tri = _sf2O(opts, "tri", [[1, 1, 1], [0.31, 0.66, 1.0], [0.024, 0.125, 0.29]]);   // 71947: white / #4FA8FF / #06204A
 
     var cMatte = _sf2Bars("PC_SCANFLASH2_MATTE", comp, nF, n, step, 0, 0, blur, up);
     var cScan = _sf2Bars("PC_SCANFLASH2_SCAN", comp, nF, n, step, 0, step, blur, up);
-    var cInv = _sf2Bars("PC_SCANFLASH2_INVERT", comp, nF, n, Math.max(1, Math.round(fpsScale)),
-                       Math.round(3 * fpsScale), Math.max(1, Math.round(fpsScale)), blur, up);
+    var cInv = _sf2Bars("PC_SCANFLASH2_INVERT", comp, nF, n, invStep, invFirst, invStep, blur, up);
 
     // B revealed through the MATTE bars
     var lMatte = comp.layers.add(cMatte); lMatte.name = "MATTE_scanbars"; lMatte.label = LBL.MATTE;

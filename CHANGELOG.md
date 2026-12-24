@@ -13,9 +13,13 @@
   comps each. The flash cut demo makes its own cut-out subject from shot A, so no roto is needed to try it.
 - `examples/a_blur_flash_demo.jsx`, `examples/c_prism_smear_demo.jsx` and `examples/c_scan_flash_demo.jsx`, two demo
   comps each. The scan flash demo cuts its subject out of shot B the same way.
+- `examples/study_scan_flash_v2_demo.jsx`, two demo comps: one with the inverted flash frame on the cut, one without.
 
 ### Fixed
 
+- `studyScanFlashV2()` had two of the `cScanFlash()` problems listed below: with a short `frames` or more bars the
+  last bars started after the end of the scan, and its matte layers were not switched off explicitly. Both are fixed
+  the same way, and the default timing is unchanged.
 - `cPrismSmear()` set Echo Operator to 5, which is Composite In Back, so the echoes sat hidden behind the opaque
   frame. It is now 2, Maximum, as the comment said. `trippyHalo()` in `effects/b_subject_bg_fx.jsx` had the same
   mix-up with 3, Minimum.
