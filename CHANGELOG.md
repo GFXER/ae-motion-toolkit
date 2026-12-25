@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased
+## v1.6.0 (2026-12-25)
+
+Ten new demo scripts for the older transitions, JSDoc headers for the last six files in `transitions/`, and fixes for
+the bugs found while writing them; `burnTransition()` got the most. Checked with Node stand-ins for the AE calls, not
+run in AE yet.
 
 ### Added
 
