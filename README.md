@@ -45,9 +45,9 @@ syntax-checked but has not been run in AE yet, so expect to fix small things.
 |---|---|---|
 | `transitions/3d_slide_transition.jsx` | 3D slide transition: clips on 3D nulls, master null slides the stack, roto subject focus shift | untested |
 | `transitions/a_blur_flash.jsx` | Blur-flash cut: blur + exposure spike through a hard cut | untested |
-| `transitions/a_flicker_inserts.jsx` | Single-frame insert grammar (1 f flashes / inserts before a cut) | untested |
+| `transitions/a_flicker_inserts.jsx` | Single-frame inserts around a cut (invert, blue ghost, black gap, white overexposure, red) + an old-TV switch-off | untested |
 | `transitions/a_silhouette_flicker.jsx` | Inverted silhouette flicker + difference burn overlay | untested |
-| `transitions/b_burn_transition.jsx` | Film-burn style transition rebuilt for AE | untested |
+| `transitions/b_burn_transition.jsx` | Burn transition: B eats through A as spreading noise with a glowing rim, or with your own fire clip as the luma matte; needs handles on both shots | untested |
 | `transitions/c_flash_cut.jsx` | Flash cut: roto subject strobes as a white glowing silhouette before the cut | untested |
 | `transitions/c_prism_smear.jsx` | Prism-lens smear transition (S_PrismLens + Echo / Directional Blur) | untested |
 | `transitions/c_scan_flash.jsx` | Scan-flash transition (stock AE, optional S_Glow) | untested |
@@ -149,6 +149,9 @@ The comps go into a project folder "ae-motion-toolkit demos"; nothing is saved.
 | `examples/c_prism_smear_demo.jsx` | two comps: `cPrismSmear()` with its defaults, and a vertical one on 1:2 timing without the negative or flash |
 | `examples/c_scan_flash_demo.jsx` | two comps: `cScanFlash()` scanning B's letter in from the bottom, and a 16:9 one with six bars from the top in warm colours |
 | `examples/study_scan_flash_v2_demo.jsx` | two comps: `studyScanFlashV2()` with its inverted flash frame on the cut, and a 16:9 one with six bars, warm colours and no flash frame |
+| `examples/a_flicker_inserts_demo.jsx` | two comps: `flickerInserts()` with all five kinds 10 f apart before the cut, and `crtOff()` switching shot A off on the cut |
+| `examples/a_silhouette_flicker_demo.jsx` | two comps: `silhouetteFlicker()` on A's letter before the cut, and `differenceBurn()` with a gradient standing in for a light leak |
+| `examples/b_burn_transition_demo.jsx` | two comps: `burnTransition()` with its own noise, and a 16:9 one with a noise precomp standing in for a fire clip |
 
 For any other transition that takes `(comp, layerA, layerB, tCut, opts)`, include `demo_shots.jsx` and call
 `demoShots("name", {w: 1920, h: 1080, fps: 25})`; it returns `{comp, A, B, tCut}`.

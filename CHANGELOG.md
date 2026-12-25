@@ -14,9 +14,28 @@
 - `examples/a_blur_flash_demo.jsx`, `examples/c_prism_smear_demo.jsx` and `examples/c_scan_flash_demo.jsx`, two demo
   comps each. The scan flash demo cuts its subject out of shot B the same way.
 - `examples/study_scan_flash_v2_demo.jsx`, two demo comps: one with the inverted flash frame on the cut, one without.
+- `examples/a_flicker_inserts_demo.jsx`, `examples/a_silhouette_flicker_demo.jsx` and
+  `examples/b_burn_transition_demo.jsx`, two demo comps each. The matte, the light leak and the fire clip they need
+  are built from solids and shot A's letter.
 
 ### Fixed
 
+- `burnTransition()` without a clip stopped on its first key: it swept Levels, and Levels parameters can't be keyed
+  from a script. The sweep is now on Fractal Noise Brightness, with fixed Levels behind it.
+- `burnTransition()` lost B again after the burn. The matte ended 0.3 s after it, or with the fire clip, and a layer
+  is invisible once its matte ends. The matte now runs to the end of the comp and is fully white from the end of the
+  burn, so no holes are left either.
+- `burnTransition()` left A ending on the cut, so the part that hadn't burnt yet was empty. A is now extended to the
+  end of the burn, B keeps its out point, and a missing handle is logged.
+- `burnTransition()` eased the sweep the wrong way round. In the Node model half the frame had burnt at 73 % of the
+  time, now it is at about 32 %. Start and end are snapped to whole frames, and the noise scale, which was never
+  applied, is set.
+- The `burnTransition()` edge covered everything that had burnt, so it tinted B. It is now a copy that runs a few
+  frames ahead directly under B, and only the rim shows. A fire clip is scaled to cover the comp.
+- `silhouetteFlicker()` put each matte copy below its fill. Before AE 23 a track matte has to be the layer above, so
+  the fill took whatever sat there, a caption for example. The copies are now above and switched off.
+- `crtOff()` and `burnTransition()` stopped with an error when neither stock Glow nor Sapphire was installed. They
+  now log that and carry on without a glow.
 - `studyScanFlashV2()` had two of the `cScanFlash()` problems listed below: with a short `frames` or more bars the
   last bars started after the end of the scan, and its matte layers were not switched off explicitly. Both are fixed
   the same way, and the default timing is unchanged.

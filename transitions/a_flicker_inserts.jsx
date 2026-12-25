@@ -23,6 +23,7 @@
 //   #include "a_flicker_inserts.jsx"
 //   flickerInserts(comp, [[t, "I", 1], [t2, "U", 1], [t3, "K", 2]]);
 //   crtOff(comp, t);
+// Demo: examples/a_flicker_inserts_demo.jsx
 
 if (typeof LBL === "undefined") { var LBL = {CONTROL:1,TEXT:2,ADJ:3,SHAPE:4,LIGHT:5,MATTE:7,VIDEO:8,STILL:9,PRECOMP:10,GUIDE:12,AUDIO:15}; }
 
@@ -97,10 +98,33 @@ function flickerInserts(comp, list) {
 }
 
 /**
+ * Adds a glow as the last effect: stock Glow, else a restrained S_Glow, else nothing (logged). Stock Glow is
+ * missing in some AE 26 installs.
+ * @param {PropertyGroup} fxp  Effect parade of the layer.
+ * @param {number} radius      Glow radius in px (stock Glow only).
+ * @returns {void}
+ */
+function _fiGlow(fxp, radius) {
+    var stock = true;
+    try { fxp.addProperty("ADBE Glo2"); } catch (e) {
+        stock = false;
+        try { fxp.addProperty("S_Glow"); } catch (e2) { $.writeln("crtOff: no glow effect, the line stays plain"); return; }
+    }
+    var g = fxp.property(fxp.numProperties);
+    var want = stock ? { "Glow Radius": radius, "Glow Intensity": 2 }
+                     : { "Brightness": 0.6, "Threshold": 0.6, "Glow Width": 40, "Expand Borders": 1 };
+    for (var j = 1; j <= g.numProperties; j++) {
+        var p = g.property(j);
+        try { if (want[p.name] !== undefined) p.setValue(want[p.name]); } catch (e3) {}
+    }
+}
+
+/**
  * Old-TV switch-off over 6 frames from t: the picture squashes to a thin line (Transform Scale Height 100 -> 2 %
  * in 2 f), holds, then collapses sideways (Scale Width 100 -> 0 from f3 to f4), with a glow on the line.
- * Glow is stock Glow (intensity 2, radius 30 * width / 1080) or, when that is missing, a restrained S_Glow.
- * Keep the comp background black: the area outside the line shows it.
+ * Glow is stock Glow (intensity 2, radius 30 * width / 1080), a restrained S_Glow when that is missing, or none.
+ * Keep the comp background black: the area outside the line shows it. The layer ends after the 6 frames and the
+ * picture under it comes back, so put the cut there: crtOff(comp, tCut - 6 * comp.frameDuration).
  * @param {CompItem} comp
  * @param {number} t  Start time in seconds.
  * @returns {AVLayer} The adjustment layer (ADJ_CRT_OFF).
@@ -109,16 +133,15 @@ function crtOff(comp, t) {
     var fd = comp.frameDuration;
     var l = _fiLayer(comp, "ADJ_CRT_OFF", t, t + 6 * fd, true);
     var fxp = l.property("ADBE Effect Parade");
-    fxp.addProperty("ADBE Geometry2"); (function (P) { try { return P.addProperty("ADBE Glo2"); } catch (e) {} var g = P.addProperty("S_Glow"); g = P.property(P.numProperties); for (var j = 1; j <= g.numProperties; j++) { var p = g.property(j); try { if (p.name == "Brightness") p.setValue(0.6); else if (p.name == "Threshold") p.setValue(0.6); else if (p.name == "Glow Width") p.setValue(40); else if (p.name == "Expand Borders") p.setValue(1); } catch (e2) {} } return g; })(fxp);   // Glo2 missing in AE 26 -> restrained S_Glow (2026-11-09)
+    fxp.addProperty("ADBE Geometry2");
+    _fiGlow(fxp, 30 * comp.width / 1080);              // before the refs below: adding an effect invalidates them
     var tr = fxp.property(1);
-    tr.property(3).setValue(false);                    // Uniform Scale off
+    tr.property(3).setValue(0);                        // Uniform Scale off
     // by index (Transform effect: 1 anchor, 2 position, 3 uniform, 4 scale height, 5 scale width) - probe names once
     var sh = tr.property(4);                           // Scale Height
     var sw = tr.property(5);                           // Scale Width
     sh.setValueAtTime(t, 100); sh.setValueAtTime(t + 2 * fd, 2);
     sw.setValueAtTime(t + 3 * fd, 100); sw.setValueAtTime(t + 4 * fd, 0);
-    var g = fxp.property(2);
-    try { g.property("Glow Intensity").setValue(2); g.property("Glow Radius").setValue(30 * comp.width / 1080); } catch (e) {}
     // the area outside the squashed picture is empty = comp background; keep comp bg black.
     return l;
 }
