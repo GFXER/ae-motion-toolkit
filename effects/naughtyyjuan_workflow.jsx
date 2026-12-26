@@ -175,7 +175,7 @@ function lyricShadowGlow(textLayer, opts) {
 /**
  * Gritty grain + soft threshold on a layer: S_Grain (intensity 1.7, size 0.7; fallback stock Noise, mono,
  * clipping on) then S_Threshold (threshold, softness, blur mask 12). Without S_Threshold, stock Threshold at
- * level 150 is added instead, which is much harsher.
+ * level 150 (of 255) is added instead, which is much harsher.
  * @param {AVLayer} layer
  * @param {Object} [opts]
  * @param {number} [opts.noise=4]            Noise amount, % (stock fallback only).
@@ -196,8 +196,9 @@ function grittyThreshold(layer, opts) {
         _njSetByName(th, "Softness", _njo(opts, "softness", 0.623));
         _njSetByName(th, "Blur Mask", 12);
     } else {
-        var iS = _njAdd(layer, ["ADBE Threshold2"]);                 // stock fallback: hard threshold (much harsher)
-        if (iS) fx.property(iS).property(1).setValue(150);
+        // stock fallback: hard threshold (much harsher). The old one takes 0-255; in the newer 32-bit one 1 = white
+        var iS = _njAdd(layer, ["ADBE Threshold", "ADBE Threshold2"]);
+        if (iS) fx.property(iS).property(1).setValue(fx.property(iS).matchName === "ADBE Threshold2" ? 150 / 255 : 150);
     }
     return layer;
 }

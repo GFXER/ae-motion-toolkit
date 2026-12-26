@@ -123,7 +123,7 @@ syntax-checked but has not been run in AE yet, so expect to fix small things.
 
 ## Examples
 
-`examples/` has scripts you run straight from **File > Scripts > Run Script File...** to see a transition without
+`examples/` has scripts you run straight from **File > Scripts > Run Script File...** to see a transition or effect without
 any footage. `demo_shots.jsx` builds a comp (1080x1920, 30 fps, 4 s) with two test shots, each its own precomp:
 a gradient, a grid, a big letter and a dot moving across, so position, scale, rotation and blur are easy to read.
 The comps go into a project folder "ae-motion-toolkit demos"; nothing is saved.
@@ -152,6 +152,7 @@ The comps go into a project folder "ae-motion-toolkit demos"; nothing is saved.
 | `examples/a_flicker_inserts_demo.jsx` | two comps: `flickerInserts()` with all five kinds 10 f apart before the cut, and `crtOff()` switching shot A off on the cut |
 | `examples/a_silhouette_flicker_demo.jsx` | two comps: `silhouetteFlicker()` on A's letter before the cut, and `differenceBurn()` with a gradient standing in for a light leak |
 | `examples/b_burn_transition_demo.jsx` | two comps: `burnTransition()` with its own noise, and a 16:9 one with a noise precomp standing in for a fire clip |
+| `examples/unique_fx8_demo.jsx` | four comps from `effects/unique_fx8.jsx`: `depthLayerReveal()` with a grey copy of the shot as its depth map, `starPosterBW()`, `keySlideEcho()` with B sliding up, `ballActionGlow()` |
 
 For any other transition that takes `(comp, layerA, layerB, tCut, opts)`, include `demo_shots.jsx` and call
 `demoShots("name", {w: 1920, h: 1080, fps: 25})`; it returns `{comp, A, B, tCut}`.

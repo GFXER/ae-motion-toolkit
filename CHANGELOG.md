@@ -1,5 +1,28 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- `examples/unique_fx8_demo.jsx`, four demo comps, one per function in `effects/unique_fx8.jsx`. A grey copy of shot A
+  stands in for the depth map.
+
+### Fixed
+
+- `depthLayerReveal()` stopped on its first key because it swept plain Levels, which a script can't key. It now uses
+  Levels (Individual Controls). If only plain Levels can be added, the end value is set and logged.
+- `keySlideEcho()` put Echo on an adjustment layer, where it has no earlier frames to repeat, so there was no trail.
+  Echo now sits on a precomposed copy of the clip, and a slide keyed on the clip shows up in the trail. The function
+  returns that layer, `FX_KEYECHO`, instead of `ADJ_ECHO`.
+- `starPosterBW()` and the stock fallback of `grittyThreshold()` in `effects/naughtyyjuan_workflow.jsx` set the newer
+  Threshold effect to 128 and 150. In that one 1 is white, so the picture went black. They now use the older 0-255
+  Threshold, with the level converted when only the newer one is there.
+- `starPosterBW()` left its star on screen after the clip had ended. The star now gets the clip's in and out points.
+- `ballActionGlow()` never got its vignette reveal: the match name of CC Vignette is `CS Vignette`.
+- `depthLayerReveal()` and `ballActionGlow()` picked the wrong Colorama palettes. They now use 8 (grey ramp) and 6
+  (green ramp), the numbers tested for `studyCellReveal()`, and both take a `palette` option.
+- The "small glow" in both was S_Glow at its defaults, which is very bright. It now has fixed, low values.
+
 ## v1.6.0 (2026-12-25)
 
 Ten new demo scripts for the older transitions, JSDoc headers for the last six files in `transitions/`, and fixes for
